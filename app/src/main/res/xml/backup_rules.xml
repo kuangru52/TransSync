@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Server records contain encrypted credentials whose Keystore key is device-bound. -->
+    <exclude domain="sharedpref" path="servers_prefs.xml" />
+    <!-- Exclude the legacy plaintext credential store as an additional migration safeguard. -->
+    <exclude domain="sharedpref" path="auth.xml" />
+</full-backup-content>

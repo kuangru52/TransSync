@@ -1,0 +1,432 @@
+package com.kuangru52.transsync
+
+import kotlin.time.Duration.Companion.milliseconds
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.awaitFirstDown
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalGraphicsContext
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.dp
+
+/**
+ * 种子详情顶层外壳 Compose 界面 (TorrentDetailScreen.kt)
+ *
+ * 【作用与功能】：
+ * 种子详情页的主控容器，包含以下 UI 控件与交互功能：
+ * 1. 顶部控制栏 ([DetailTopBar])：支持侧滑手势返回箭头、右侧 [信息 | 节点] 横排切换分段按钮；
+ * 2. 左右滑动 Page 容器：包含 [TorrentInfoScreen] (信息页) 与 [TorrentPeersScreen] (节点页) 双页面平滑左右手势滑动与关联切换；
+ * 3. 联动弹窗区：响应信息页触发的重命名、修改目录、编辑 Tracker 以及 H&R 设置等 3D 液态玻璃交互弹窗。
+ */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun TorrentDetailScreen(
+    torrentId: Int,
+    torrentHash: String = "",
+    rpcUrl: String,
+    user: String,
+    pass: String,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onPageSelected: (Int) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val isDark = isSystemInDarkTheme()
+    val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(initialPage = 0) { 2 }
+
+    LaunchedEffect(pagerState.currentPage) {
+        onPageSelected(pagerState.currentPage)
+    }
+
+    var torrentInfoState by remember { mutableStateOf<Torrent?>(null) }
+    var peersState by remember { mutableStateOf<List<Peer>>(emptyList()) }
+    var isPeersRefreshing by remember { mutableStateOf(value = false) }
+
+    val isInspection = LocalInspectionMode.current
+    val graphicsContext = LocalGraphicsContext.current
+    val backdropLayer = remember(torrentId, pagerState.currentPage, isInspection, graphicsContext) {
+        if (!isInspection) {
+            try {
+                graphicsContext.createGraphicsLayer()
+            } catch (_: Exception) { null }
+        } else null
+    }
+    DisposableEffect(torrentId, pagerState.currentPage, isInspection) {
+        onDispose {
+            if (backdropLayer != null) {
+                try {
+                    graphicsContext.releaseGraphicsLayer(backdropLayer)
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    var detailViewLocation by remember { mutableStateOf(Offset.Zero) }
+
+    // 详情网络请求统一交给 Repository；重新加载时取消上一轮详情及附属请求。
+    val detailRepository = remember { TorrentDetailRepository() }
+    var detailRequestHandle by remember { mutableStateOf<TorrentRepository.RequestHandle?>(null) }
+
+    val fetchDetailData = {
+        if (torrentId != -1 || torrentHash.isNotBlank()) {
+            if (rpcUrl.isNotBlank()) {
+                detailRequestHandle?.cancel()
+                val (effUrl, effUser, effPass) = DialogUtils.getEffectiveCredentials(context, rpcUrl, user, pass)
+                detailRequestHandle = detailRepository.fetch(
+                    server = ServerManager.getActiveServer(context),
+                    rpcUrl = effUrl,
+                    username = effUser,
+                    password = effPass,
+                    torrentId = torrentId,
+                    torrentHash = torrentHash,
+                    callback = object : TorrentDetailRepository.Callback {
+                        override fun onUpdated(torrent: Torrent, peers: List<Peer>?) {
+                            torrentInfoState = torrent
+                            if (peers != null) peersState = peers
+                        }
+
+                        override fun onError(message: String) {
+                            if (message.isNotBlank()) {
+                                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    DisposableEffect(rpcUrl, torrentId, torrentHash) {
+        onDispose { detailRequestHandle?.cancel() }
+    }
+
+    // 重新汇报节点函数
+    val reannouncePeers = {
+        val (effUrl, effUser, effPass) = DialogUtils.getEffectiveCredentials(context, rpcUrl, user, pass)
+        if ((torrentId != -1) && (effUrl.isNotEmpty())) {
+            val activeServer = ServerManager.getActiveServer(context)
+
+            if (activeServer?.clientType == ServerConfig.CLIENT_QBITTORRENT) {
+                val qbitService = QBittorrentClient.getService(effUrl)
+                val targetHash = torrentInfoState?.hash ?: ""
+
+                val doQbitReannounce = {
+                    isPeersRefreshing = true
+                    QbitAuthenticatedRequest.enqueue(qbitService, effUser, effPass,
+                        { qbitService.reannounceTorrents(targetHash.ifEmpty { "all" }) }, object : retrofit2.Callback<String> {
+                        override fun onResponse(call: retrofit2.Call<String>, response: retrofit2.Response<String>) {
+                            isPeersRefreshing = false
+                            if ((response.isSuccessful) || (response.code() == 200)) {
+                                android.widget.Toast.makeText(context, R.string.msg_reannounce_success, android.widget.Toast.LENGTH_SHORT).show()
+                                fetchDetailData()
+                            } else {
+                                android.widget.Toast.makeText(context, context.getString(R.string.msg_update_failed, response.code()), android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        override fun onFailure(call: retrofit2.Call<String>, t: Throwable) {
+                            isPeersRefreshing = false
+                            android.widget.Toast.makeText(context, R.string.msg_network_error, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    })
+                }
+
+                doQbitReannounce()
+            } else {
+                val service = TransmissionClient.getService(effUrl, effUser, effPass)
+                val request = RpcRequest("torrent-reannounce", mapOf("ids" to listOf(torrentId)))
+
+                isPeersRefreshing = true
+                service.rpc(effUrl, null, request).enqueue(object : retrofit2.Callback<RpcResponse<Map<String, Any>>> {
+                    override fun onResponse(
+                        call: retrofit2.Call<RpcResponse<Map<String, Any>>>,
+                        response: retrofit2.Response<RpcResponse<Map<String, Any>>>
+                    ) {
+                        isPeersRefreshing = false
+                        if (response.isSuccessful) {
+                            android.widget.Toast.makeText(context, R.string.msg_reannounce_success, android.widget.Toast.LENGTH_SHORT).show()
+                            fetchDetailData()
+                        } else {
+                            android.widget.Toast.makeText(context, context.getString(R.string.msg_update_failed, response.code()), android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+
+                    override fun onFailure(
+                        call: retrofit2.Call<RpcResponse<Map<String, Any>>>,
+                        t: Throwable
+                    ) {
+                        isPeersRefreshing = false
+                        android.widget.Toast.makeText(context, R.string.msg_network_error, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                })
+            }
+        }
+    }
+
+    LaunchedEffect(torrentId, torrentHash, rpcUrl) {
+        fetchDetailData()
+    }
+
+    var recordTick by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(16.milliseconds)
+            recordTick++
+        }
+    }
+
+    val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
+    val viewConfiguration = LocalViewConfiguration.current
+    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
+
+    val pageOffsetAnim = remember { Animatable(0f) }
+    val currentPage = if (pageOffsetAnim.value > screenWidthPx * 0.5f) 1 else 0
+
+    // 返回键监听：如果在节点页，按返回键先平滑滑回信息页；如果在信息页，直接退出详情页
+    BackHandler(enabled = pageOffsetAnim.value > 0f) {
+        scope.launch {
+            pageOffsetAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+            )
+        }
+    }
+
+    var lastDragAmount by remember { mutableFloatStateOf(0f) }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val px = pageOffsetAnim.value
+                translationX = if (px < 0f) -px else 0f
+            }
+            .pointerInput(Unit) {
+                coroutineScope {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val startX = down.position.x
+                            val startY = down.position.y
+                            var isDragging = false
+                            var isHorizontalGesture = false
+                            lastDragAmount = 0f
+
+                            while (true) {
+                                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                val changes = event.changes
+                                val pointer = changes.find { it.id == down.id } ?: break
+
+                                if (!pointer.pressed) break
+
+                                val dx = pointer.position.x - startX
+                                val dy = pointer.position.y - startY
+
+                                if (!isDragging) {
+                                    val dist = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                                    if (dist > viewConfiguration.touchSlop) {
+                                        if (kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f) {
+                                            isDragging = true
+                                            isHorizontalGesture = true
+                                        } else {
+                                            // 上下滑动放行给列表
+                                            break
+                                        }
+                                    }
+                                }
+
+                                if (isHorizontalGesture) {
+                                    pointer.consume()
+                                    val dragAmount = pointer.position.x - pointer.previousPosition.x
+                                    lastDragAmount = dragAmount
+                                    val currentPx = pageOffsetAnim.value
+                                    // 严格区分：在节点页时绝对限制在 0..screenWidthPx，绝不能向右滑动时超出 0 触发退出！
+                                    // 只有在信息页(0)时，向右滑动才允许负数阻尼触发退出动画。
+                                    val newOffset = if (currentPx > screenWidthPx * 0.5f) {
+                                        (pageOffsetAnim.value - dragAmount).coerceIn(0f, screenWidthPx)
+                                    } else {
+                                        (pageOffsetAnim.value - dragAmount).coerceIn(-screenWidthPx, screenWidthPx)
+                                    }
+                                    launch {
+                                        pageOffsetAnim.snapTo(newOffset)
+                                    }
+                                }
+                            }
+
+                            if (isHorizontalGesture) {
+                                val currentPx = pageOffsetAnim.value
+                                val isCurrentlyPeers = currentPx > screenWidthPx * 0.5f
+
+                                val targetOffset = when {
+                                    // 在节点页(1)：只有当向右划（滑动过半或向右划动距离大）时，才回到信息页(0)；否则（向左划或原地不动）保持在节点页(1)！
+                                    isCurrentlyPeers && (currentPx < screenWidthPx * 0.5f || lastDragAmount > 6f) -> 0f
+                                    isCurrentlyPeers -> screenWidthPx
+                                    // 仅在信息页(0)：向右划超过阈值（currentPx < -80f 或快速右划） -> 触发滑出屏幕并退出详情页
+                                    !isCurrentlyPeers && (currentPx < -80f || lastDragAmount > 12f) -> -screenWidthPx
+                                    // 仅在信息页(0)：向左划或滑动过半 -> 进入节点页(1)
+                                    !isCurrentlyPeers && (lastDragAmount < -6f || currentPx > screenWidthPx * 0.5f) -> screenWidthPx
+                                    else -> 0f
+                                }
+
+                                launch {
+                                    pageOffsetAnim.animateTo(
+                                        targetValue = targetOffset,
+                                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+                                    )
+                                    if (targetOffset == -screenWidthPx) {
+                                        onBackClick()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+    ) {
+        if (pageOffsetAnim.value < 0f) {
+            val alpha = (-pageOffsetAnim.value / screenWidthPx).coerceIn(0f, 0.6f)
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = alpha)))
+        }
+
+        // 1. 被 backdropLayer 离屏录制的底图采样层 (包含全局唯一壁纸 + 信息页 + 节点页超宽画布)
+        val detailView = LocalView.current
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { coordinates ->
+                    val loc = IntArray(2)
+                    detailView.getLocationOnScreen(loc)
+                    val offsetInWindow = coordinates.positionInWindow()
+                    detailViewLocation = Offset(
+                        x = loc[0].toFloat() + offsetInWindow.x,
+                        y = loc[1].toFloat() + offsetInWindow.y,
+                    )
+                }
+                .drawWithContent {
+                    if (recordTick >= 0L && backdropLayer != null) {
+                        try {
+                            backdropLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                        } catch (_: Exception) {}
+                    }
+                    drawContent()
+                }
+        ) {
+            // 全局唯一一张沉浸式壁纸 (从 $y = 0$ 最顶端开始铺满全屏，录制进 backdropLayer 中供详情页所有弹窗提取极致折射与磨砂玻璃)
+            WallpaperBackground()
+
+            // 超宽无缝平移 Row (信息页 100% 屏宽 + 节点页 100% 屏宽)
+            Row(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .wrapContentWidth(align = Alignment.Start, unbounded = true)
+                    .graphicsLayer {
+                        val px = pageOffsetAnim.value
+                        translationX = if (px < 0f) 0f else -px
+                    }
+            ) {
+                // 左侧 Page 0: 信息页 (TorrentInfoScreen)
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .requiredWidth(configuration.screenWidthDp.dp)
+                        .statusBarsPadding()
+                        .clipToBounds()
+                ) {
+                    TorrentInfoScreen(
+                        torrent = torrentInfoState,
+                        rpcUrl = rpcUrl,
+                        user = user,
+                        pass = pass,
+                        backdropLayer = backdropLayer,
+                        boxPositionInRoot = detailViewLocation,
+                        onRefresh = { fetchDetailData() },
+                    )
+                }
+
+                // 右侧 Page 1: 节点页 (TorrentPeersScreen)
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .requiredWidth(configuration.screenWidthDp.dp)
+                        .statusBarsPadding()
+                        .clipToBounds()
+                ) {
+                    TorrentPeersScreen(
+                        peers = peersState,
+                        isRefreshing = isPeersRefreshing,
+                        onRefresh = { reannouncePeers() }
+                    )
+                }
+            }
+        }
+
+        // 2. 顶层悬浮控制栏 (不在 backdropLayer 内部录制，彻底防止 RenderNode 递归绘制崩溃)
+        val backSwipeRatio = if (pageOffsetAnim.value < 0f) {
+            (-pageOffsetAnim.value / 120f).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+
+        DetailTopBar(
+            currentPage = currentPage,
+            backSwipeRatio = backSwipeRatio,
+            backdropLayer = backdropLayer,
+            onTabSelected = { index ->
+                scope.launch {
+                    pageOffsetAnim.animateTo(
+                        targetValue = if (index == 1) screenWidthPx else 0f,
+                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+                    )
+                }
+            },
+            onBackClick = onBackClick,
+            isDark = isDark,
+            modifier = Modifier
+                .statusBarsPadding()
+                .align(Alignment.TopCenter)
+        )
+    }
+}
+
+@androidx.compose.ui.tooling.preview.Preview(showBackground = true)
+@Composable
+fun TorrentDetailScreenPreview() {
+    MaterialTheme {
+        TorrentDetailScreen(
+            torrentId = 1,
+            rpcUrl = "",
+            user = "",
+            pass = "",
+            onBackClick = {}
+        )
+    }
+}

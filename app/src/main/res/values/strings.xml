@@ -1,0 +1,197 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="app_name">TransSync</string>
+
+    <string name="nav_all">全部任务</string>
+    <string name="nav_downloading">正在下载</string>
+    <string name="nav_seeding">正在做种</string>
+    <string name="nav_paused">已暂停</string>
+    <string name="nav_active">活动中</string>
+    <string name="nav_inactive">未活动</string>
+    <string name="nav_error">错误</string>
+    <string name="nav_settings">设置</string>
+    <string name="nav_logout">退出登录</string>
+
+    <string name="status_paused">已暂停</string>
+    <string name="status_checking">正在校验</string>
+    <string name="status_downloading">正在下载</string>
+    <string name="status_seeding">正在做种</string>
+    <string name="status_unknown">未知状态</string>
+
+    <string name="label_size">大小: %s</string>
+    <string name="label_ratio">分享率: %s</string>
+    <string name="label_eta">预计剩余: %s</string>
+    <string name="label_eta_short">剩余时间: %s</string>
+    <string name="time_today">今天&#160;&#160;&#160;%s</string>
+    <string name="time_yesterday">昨天&#160;&#160;&#160;%s</string>
+
+    <string name="dialog_edit_tracker_title">编辑 Tracker</string>
+    <string name="dialog_save">保存</string>
+    <string name="dialog_cancel">取消</string>
+    <string name="msg_tracker_updated">Tracker 已更新</string>
+    <string name="msg_hr_set_success">H&amp;R 考核要求已设置</string>
+    <string name="msg_location_updated">保存位置已更新</string>
+    <string name="msg_update_failed">更新失败: %d</string>
+    <string name="msg_update_failed_with_msg">更新失败: %s</string>
+    <string name="msg_network_error">网络错误</string>
+    <string name="unit_day">%dd&#160;&#160;</string>
+    <string name="unit_hour">%dh&#160;&#160;</string>
+    <string name="unit_minute">%dm</string>
+    <string name="peer_progress">进度: %s</string>
+
+    <string name="cd_open_file">打开种子文件</string>
+    <string name="selected_count">已选择 %d 个</string>
+    <string name="free_space_label">可用空间: %s</string>
+    <string name="delete_confirm_msg">确定要删除选中的 %d 个种子吗？</string>
+    <string name="count_bracket">[%s]</string>
+    <string name="tracker_count_format">%1$s  %2$d</string>
+    <string name="msg_exit_press_again">再按一次退出</string>
+    <string name="msg_torrent_added_success">种子已成功添加</string>
+    <string name="msg_reannounce_success">已请求重新汇报，正在寻找更多节点</string>
+    <string name="msg_copied_to_clipboard">已复制到剪贴板</string>
+    <string name="msg_notification_denied">通知权限被拒绝。您将无法收到下载完成提醒。</string>
+    <string name="msg_fill_all_fields">请填写所有字段</string>
+    <string name="msg_login_failed">登录失败: %1$d</string>
+    <string name="msg_error_with_msg">错误: %1$s</string>
+    <string name="msg_local_file_selected">已选择本地文件</string>
+
+    <string name="hint_new_name">新名称</string>
+    <string name="dialog_add_torrent_title">添加种子</string>
+    <string name="dialog_rename_title">重命名种子</string>
+    <string name="dialog_delete_title">删除种子</string>
+    <string name="dialog_set_location_title">设置保存位置</string>
+    <string name="menu_pause">暂停</string>
+    <string name="menu_start">开始</string>
+    <string name="menu_rename">重命名</string>
+    <string name="menu_set_location">设置保存位置</string>
+    <string name="menu_set_hr">设置 H&amp;R 考核</string>
+    <string name="menu_verify">校验本地数据</string>
+    <string name="menu_reannounce">寻找更多节点</string>
+    <string name="cb_delete_data">同时删除数据</string>
+    <string name="cb_move_data">移动数据</string>
+    <string name="btn_delete">删除</string>
+    <string name="hint_torrent_url">种子链接 / Magnet (磁力链)</string>
+    <string name="hint_download_dir">下载目录 (可选)</string>
+    <string name="btn_confirm">确定</string>
+    <string name="search_results">搜索结果</string>
+    <string name="label_seeding_time">做种时间</string>
+    <string name="label_peers_stats">做种 / 下载 / 完成</string>
+
+    <string name="tab_info">信息</string>
+    <string name="tab_peers">节点</string>
+    <string name="error_network">网络错误</string>
+    <string name="error_operation_failed">操作失败: %d</string>
+    <string name="title_torrents">种子列表</string>
+    <string name="search_hint">搜索种子&#8230;</string>
+
+    <string name="label_hr">H&amp;R 考核 (天)</string>
+    <string name="label_total_size">总大小</string>
+    <string name="label_downloaded">已下载</string>
+    <string name="label_ratio_stat">分享率</string>
+    <string name="label_downloaded_with_progress">%1$s (%2$s)</string>
+    <string name="label_peers_full">%1$d / %2$d / %3$d</string>
+    <string name="label_uploaded">已上传</string>
+    <string name="label_download_dir">保存位置</string>
+    <string name="label_tracker">Tracker</string>
+    <string name="label_error_info">错误信息</string>
+    <string name="label_eta_stat">预计剩余</string>
+    <string name="label_hr_stat">H&amp;R考核</string>
+    <string name="label_added_date">添加日期</string>
+    <string name="label_done_date">完成日期</string>
+    <string name="label_activity_date">最后活动</string>
+    <string name="hr_none">0</string>
+    <string name="hr_tag_prefix">H&amp;R</string>
+    <string name="hr_countdown_format">H&amp;R %1$s</string>
+    <string name="hr_tag">H&amp;R</string>
+    <string name="hr_met">H&amp;R 已通过</string>
+    <string name="hr_list_countdown_format">%1$dh %2$dm</string>
+    <string name="label_hr_remaining">剩余 %1$s</string>
+    <string name="notif_download_finished_title">%1$d 个种子下载完成</string>
+    <string name="notif_hr_finished_title">%1$d 个种子 H&amp;R 考核完成</string>
+
+    <!-- Settings Page Strings -->
+    <string name="settings_title_server">服务器连接配置</string>
+    <string name="settings_title_theme">外观主题</string>
+    <string name="settings_title_language">应用语言</string>
+    <string name="settings_title_privacy">隐私与安全</string>
+    <string name="settings_peer_geo_title">显示 Peer 国家/地区</string>
+    <string name="settings_peer_geo_summary">通过第三方 HTTPS 服务查询 Peer IP 归属地；关闭后不再发送 IP。</string>
+    <string name="settings_title_custom_trackers">自定义 Tracker 映射</string>
+
+    <string name="settings_theme_system">跟随系统</string>
+    <string name="settings_theme_light">浅色模式</string>
+    <string name="settings_theme_dark">深色模式</string>
+
+    <string name="settings_lang_system">跟随系统</string>
+    <string name="settings_lang_zh">简体中文</string>
+    <string name="settings_lang_en">English</string>
+
+    <string name="dialog_edit_server_title">编辑服务器配置</string>
+    <string name="dialog_add_server_title">添加下载器服务器</string>
+    <string name="dialog_delete_server_title">确认删除服务器</string>
+    <string name="dialog_delete_server_text">确定要删除服务器配置 \"%s\" 吗？</string>
+    <string name="label_client_type">下载器客户端类型</string>
+    <string name="label_alias">备注</string>
+    <string name="label_address">地址</string>
+    <string name="label_username">用户名</string>
+    <string name="label_password">密码</string>
+    <string name="btn_test_connection">测试连接</string>
+    <string name="btn_testing">测试中...</string>
+    <string name="btn_save">保存</string>
+    <string name="btn_cancel">取消</string>
+    <string name="btn_backup">备份</string>
+    <string name="btn_restore">恢复</string>
+    <string name="tracker_dialog_placeholder">每行一个，例如www.google.com=Google</string>
+    <string name="settings_title_developer">开发者模式</string>
+    <string name="settings_desc_developer">开启后允许上滑网速条调节实时 Shader 调试参数</string>
+
+    <string name="cd_open_menu">打开菜单</string>
+    <string name="cd_alt_speed">限速模式</string>
+    <string name="menu_select_all">全选</string>
+    <string name="cd_more_options">更多操作</string>
+    <string name="cd_back">返回</string>
+    <string name="msg_alt_speed_off">已关闭备用带宽</string>
+    <string name="msg_alt_speed_on">已启用备用带宽</string>
+    <string name="msg_switching">切换中…</string>
+
+    <string name="btn_select_local_images">选择本地图片</string>
+    <string name="msg_no_images_selected">未选择图片</string>
+    <string name="label_wallpaper_blur">壁纸高斯模糊度</string>
+    <string name="wallpaper_none">无壁纸</string>
+    <string name="wallpaper_bing">每日 Bing</string>
+    <string name="wallpaper_local">本地轮播</string>
+    <string name="msg_saved_wallpapers">已成功保存 %d 张本地壁纸</string>
+    <string name="msg_dev_mode_on">已进入开发者模式</string>
+    <string name="msg_dev_mode_off">已退出开发者模式</string>
+    <string name="label_wallpaper_mode">背景壁纸模式</string>
+    <string name="local_wallpaper_selected">已选择 %1$d 张 (每1小时轮播)</string>
+
+    <string name="settings_title_theme_wallpaper">主题与壁纸</string>
+    <string name="msg_restore_ini_only">只能恢复 .ini 格式的 Tracker 备份文件</string>
+    <string name="msg_restore_success">增量恢复成功，已新增 %1$d 条映射</string>
+    <string name="msg_restore_exists">备份文件中的映射已存在，无需重复恢复</string>
+    <string name="msg_restore_no_valid">未能在 ini 文件中找到有效的 Tracker 映射</string>
+    <string name="msg_restore_read_failed">读取 ini 文件失败</string>
+    <string name="msg_tracker_mappings_saved">Tracker 映射保存成功</string>
+    <string name="msg_backup_success">已备份至: %1$s</string>
+    <string name="msg_backup_failed">备份失败</string>
+    <string name="msg_server_deleted_returning">已退出</string>
+
+    <string name="update_badge_format">可更新 %1$s</string>
+    <string name="msg_server_deleted">已删除服务器配置</string>
+    <string name="msg_avatar_saved">图片图标设置成功</string>
+    <string name="msg_avatar_failed">图片加载失败</string>
+    <string name="msg_enter_server_address">请输入服务器地址</string>
+    <string name="msg_qbit_connect_success">连接成功！qBittorrent Web API 握手正常</string>
+    <string name="msg_transmission_connect_success">连接成功！Transmission 握手正常</string>
+    <string name="msg_connect_failed_code">连接失败，HTTP 响应码: %1$d</string>
+    <string name="msg_connect_failed_msg">连接失败: %1$s</string>
+    <string name="msg_qbit_login_failed">qBittorrent 登录失败 (HTTP %1$d)，请检查账号密码</string>
+    <string name="msg_auth_401_failed">连接失败：认证失败 (401)，请检查用户名和密码</string>
+    <string name="msg_avatar_cleared">已重置图片图标</string>
+    <string name="cd_expand">展开</string>
+    <string name="cd_collapse">折叠</string>
+    <string name="cd_edit">编辑</string>
+    <string name="cd_delete">删除</string>
+    <string name="cd_pick_avatar">选择照片</string>
+    <string name="cd_toggle_password">切换密码显示</string>
+</resources>
