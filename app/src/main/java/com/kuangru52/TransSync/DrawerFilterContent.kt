@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -143,8 +144,6 @@ fun DrawerFilterContent(
 
     val palette = appPalette(isDark)
     val unselectedTextColor = palette.textPrimary
-    val chipSelectedColor = palette.accentSurface
-    val chipSelectedTextColor = palette.accent
     val dividerGlowColor = if (isDark) palette.accent.copy(alpha = 0.35f) else palette.accent.copy(alpha = 0.18f)
 
 
@@ -240,32 +239,62 @@ fun DrawerFilterContent(
                         val countText = itemData.count.toString()
                         val sizeText = FormatUtils.formatSize(itemData.totalSize)
 
+                        // 每个分类一个颜色：小圆点 + 计数上色，选中行用同色低透明度底 + 描边。
+                        // 数量为 0 的分类整体压暗，让"有东西的那几行"自己跳出来。
+                        val categoryColor = FilterColors.status(key, isDark)
+                        val hasData = itemData.count > 0
+                        val accentAlpha = if (hasData) 1f else 0.38f
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(38.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable { onSelectFilter(key) }
-                                .background(
-                                    color = if (isSelected) chipSelectedColor else Color.Transparent
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            border = BorderStroke(1.dp, FilterColors.rowBorder(key, isDark, true)),
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
                                 )
+                                .clickable { onSelectFilter(key) }
+                                .background(FilterColors.rowFill(key, isDark, isSelected))
                                 .padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(categoryColor.copy(alpha = accentAlpha))
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "$title ($countText)",
+                                text = title,
                                 style = TextStyle(
                                     fontSize = 13.5.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) chipSelectedTextColor else unselectedTextColor
-                                ),
-                                modifier = Modifier.weight(1f)
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = categoryColor.copy(alpha = accentAlpha)
+                                )
                             )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "($countText)",
+                                style = TextStyle(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (hasData) categoryColor else palette.textTertiary
+                                )
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
                             Text(
                                 text = "[$sizeText]",
                                 style = TextStyle(
                                     fontSize = 12.sp,
-                                    color = if (isSelected) chipSelectedTextColor.copy(alpha = 0.9f) else unselectedTextColor.copy(alpha = 0.8f)
+                                    color = unselectedTextColor.copy(alpha = 0.75f)
                                 )
                             )
                         }
