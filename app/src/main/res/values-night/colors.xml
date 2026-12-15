@@ -1,42 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!--
+      全局配色资源（深色主题）。
+      与 AppPalette.kt 的 DarkPalette 保持一致：深墨蓝底 + 靛蓝强调 + 低饱和状态色。
+    -->
     <!-- Dark Theme Backgrounds -->
-    <color name="bg_main">#FF161F29</color>
-    <color name="bg_item">#FF212D3B</color>
-    <color name="bg_toolbar">#FF161F29</color>
-    <color name="bg_bottom_bar">#FF161F29</color>
+    <color name="bg_main">#FF0E141D</color>
+    <color name="bg_item">#FF16202C</color>
+    <color name="bg_toolbar">#FF0E141D</color>
+    <color name="bg_bottom_bar">#FF0E141D</color>
 
     <!-- Primary Colors -->
-    <color name="colorPrimary">#FF161F29</color>
-    <color name="colorPrimaryDark">#FF161F29</color>
-    <color name="colorAccent">#FF1D88E3</color>
-    <color name="fab_bg">#FFFF5252</color>
+    <color name="colorPrimary">#FF16202C</color>
+    <color name="colorPrimaryDark">#FF0E141D</color>
+    <color name="colorAccent">#FF5B8DFF</color>
+    <color name="fab_bg">#FF5B8DFF</color>
 
     <!-- Text Colors -->
-    <color name="text_primary">#FFFFFF</color>
-    <color name="text_secondary">#9EABB8</color>
+    <color name="text_primary">#FFE8EEF6</color>
+    <color name="text_secondary">#FF95A5B8</color>
     <color name="text_on_toolbar">#FFFFFF</color>
-    <color name="nav_item_tint">#FFFFFF</color>
+    <color name="nav_item_tint">#FFE8EEF6</color>
 
     <color name="button_color">#888888</color>
-    <color name="turtle_active">#039BE5</color>
-    <color name="divider">#1AFFFFFF</color>
+    <color name="turtle_active">#FF5B8DFF</color>
+    <color name="divider">#1FFFFFFF</color>
     <color name="nav_divider">#040404</color>
-    <color name="selection_bg">#FF3F4348</color>
-    <color name="bg_card">#FF212D3B</color>
+    <color name="selection_bg">#295B8DFF</color>
+    <color name="bg_card">#FF16202C</color>
 
     <!-- Tag/Bubble Colors for Dark Mode -->
-    <color name="bg_tag">#FF212D3B</color>
-    <color name="stroke_tag">#FF34495E</color>
+    <color name="bg_tag">#FF1E2836</color>
+    <color name="stroke_tag">#FF2A3648</color>
 
     <color name="text_white_70">#B3FFFFFF</color>
     <color name="text_white_53">#88FFFFFF</color>
-    <color name="state_yellow">#FFF9A825</color>
-    <color name="state_gray_alt">#FF636E72</color>
+    <color name="state_yellow">#FFF2B33D</color>
+    <color name="state_gray_alt">#FF95A5B8</color>
 
-    <color name="state_green">#43A047</color>
-    <color name="state_blue">#2196F3</color>
-    <color name="state_gray">#737373</color>
-    <color name="state_red">#F44336</color>
-    <color name="state_orange">#FB8C00</color>
+    <color name="state_green">#FF35C88A</color>
+    <color name="state_blue">#FF5B8DFF</color>
+    <color name="state_gray">#FF7A8899</color>
+    <color name="state_red">#FFFF6B6B</color>
+    <color name="state_orange">#FFF2B33D</color>
 </resources>

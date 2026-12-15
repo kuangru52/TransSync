@@ -98,11 +98,11 @@ fun MainScreen(
                     inputStream.close()
                     outputStream.close()
                     avatarUriInput = destFile.absolutePath
-                    Toast.makeText(context, "图片图标设置成功", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.msg_avatar_saved), Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
-                Toast.makeText(context, "图片加载失败", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.msg_avatar_load_failed), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -127,22 +127,15 @@ fun MainScreen(
     }
 
     val dialogParams = remember(isDark) { SettingsManager.getDialogGlassParams(context, isDark) }
-    val barBgColor = if (isDark) Color(0x99141D26) else Color(0xA6FFFFFF)
+    val palette = appPalette(isDark)
+    val barBgColor = palette.card
     val glassBorderBrush = Brush.linearGradient(
-        colors = if (isDark) listOf(Color(0x55FFFFFF), Color(0x11FFFFFF)) else listOf(Color(0x88FFFFFF), Color(0x33FFFFFF)),
+        colors = if (isDark) listOf(Color(0x44FFFFFF), Color(0x0DFFFFFF)) else listOf(Color(0x99FFFFFF), Color(0x33FFFFFF)),
     )
 
-    val cachedShader = remember {
-        if (!isInspection && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            try {
-                android.graphics.RuntimeShader(LIQUID_GLASS_AGSL)
-            } catch (_: Exception) { null }
-        } else null
-    }
-
-    val accentColor = if (isDark) Color(0xFF42A5F5) else Color(0xFF40C4FF)
-    val primaryTextColor = if (isDark) Color.White else Color(0xFF2D3436)
-    val secondaryTextColor = if (isDark) Color(0xFF9EABB8) else Color(0xFF636E72)
+    val accentColor = palette.accent
+    val primaryTextColor = palette.textPrimary
+    val secondaryTextColor = palette.textSecondary
 
     val versionName = BuildConfig.VERSION_NAME
 
@@ -151,7 +144,7 @@ fun MainScreen(
         val u = userInput.trim()
         val p = passInput.trim()
         if (rawUrl.isEmpty()) {
-            Toast.makeText(context, "请输入服务器地址", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.msg_enter_server_url), Toast.LENGTH_SHORT).show()
         } else {
             val formattedUrl = formatServerUrl(rawUrl, clientTypeInput)
             isTestingConnection = true
@@ -164,15 +157,15 @@ fun MainScreen(
                             override fun onResponse(call: Call<QbitTransferInfo>, response: Response<QbitTransferInfo>) {
                                 isTestingConnection = false
                                 if ((response.isSuccessful) || (response.code() == 200)) {
-                                    Toast.makeText(context, "连接成功！qBittorrent Web API 握手正常", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.msg_qbit_connected), Toast.LENGTH_SHORT).show()
                                 } else {
-                                    Toast.makeText(context, "连接失败，HTTP 响应码: ${response.code()}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.msg_connect_failed_code, response.code()), Toast.LENGTH_SHORT).show()
                                 }
                             }
 
                             override fun onFailure(call: Call<QbitTransferInfo>, t: Throwable) {
                                 isTestingConnection = false
-                                Toast.makeText(context, "连接失败: ${t.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, context.getString(R.string.msg_connect_failed, t.localizedMessage ?: ""), Toast.LENGTH_SHORT).show()
                             }
                         },
                     )
@@ -186,13 +179,13 @@ fun MainScreen(
                                     performTransferCheck()
                                 } else {
                                     isTestingConnection = false
-                                    Toast.makeText(context, "qBittorrent 登录失败 (HTTP ${response.code()})，请检查账号密码", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.msg_qbit_login_failed, response.code()), Toast.LENGTH_SHORT).show()
                                 }
                             }
 
                             override fun onFailure(call: Call<String>, t: Throwable) {
                                 isTestingConnection = false
-                                Toast.makeText(context, "连接失败: ${t.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, context.getString(R.string.msg_connect_failed, t.localizedMessage ?: ""), Toast.LENGTH_SHORT).show()
                             }
                         },
                     )
@@ -207,17 +200,17 @@ fun MainScreen(
                             override fun onResponse(call: Call<RpcResponse<Map<String, Any>>>, response: Response<RpcResponse<Map<String, Any>>>) {
                                 isTestingConnection = false
                                 if ((response.isSuccessful) || (response.code() == 409)) {
-                                    Toast.makeText(context, "连接成功！Transmission 握手正常", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.msg_transmission_connected), Toast.LENGTH_SHORT).show()
                                 } else if (response.code() == 401) {
-                                    Toast.makeText(context, "连接失败：认证失败 (401)，请检查用户名和密码", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.msg_transmission_auth_failed), Toast.LENGTH_SHORT).show()
                                 } else {
-                                    Toast.makeText(context, "连接失败，HTTP 响应码: ${response.code()}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.msg_connect_failed_code, response.code()), Toast.LENGTH_SHORT).show()
                                 }
                             }
 
                             override fun onFailure(call: Call<RpcResponse<Map<String, Any>>>, t: Throwable) {
                                 isTestingConnection = false
-                                Toast.makeText(context, "连接失败: ${t.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, context.getString(R.string.msg_connect_failed, t.localizedMessage ?: ""), Toast.LENGTH_SHORT).show()
                             }
                         },
                     )
@@ -284,46 +277,12 @@ fun MainScreen(
                     modifier = Modifier
                         .matchParentSize()
                         .clip(RoundedCornerShape(24.dp))
-                        .graphicsLayer {
-                            clip = true
-                            shape = RoundedCornerShape(24.dp)
-                            if (!isInspection && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                if ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) && (dialogParams.refraction != 0f) && (cachedShader != null)) {
-                                    try {
-                                        cachedShader.setFloatUniform("size", size.width, size.height)
-                                        cachedShader.setFloatUniform("cornerRadius", with(density) { 24.dp.toPx() })
-                                        cachedShader.setFloatUniform("refraction", with(density) { dialogParams.refraction.dp.toPx() })
-                                        cachedShader.setFloatUniform("refractionHeight", with(density) { dialogParams.refractionHeight.dp.toPx() })
-                                        cachedShader.setFloatUniform("saturationBoost", dialogParams.saturationBoost)
-                                        cachedShader.setFloatUniform("contrast", dialogParams.contrast)
-                                        cachedShader.setFloatUniform("whitePoint", dialogParams.whitePoint)
-
-                                        val runtimeShaderEffect = android.graphics.RenderEffect.createRuntimeShaderEffect(cachedShader, "content")
-                                        renderEffect = if (dialogParams.blurRadius > 0f) {
-                                            val blurPx = with(density) { dialogParams.blurRadius.dp.toPx() }
-                                            val blur = android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP)
-                                            android.graphics.RenderEffect.createChainEffect(runtimeShaderEffect, blur).asComposeRenderEffect()
-                                        } else {
-                                            runtimeShaderEffect.asComposeRenderEffect()
-                                        }
-                                    } catch (_: Exception) {
-                                        if (dialogParams.blurRadius > 0f) {
-                                            val blurPx = with(density) { dialogParams.blurRadius.dp.toPx() }
-                                            renderEffect = android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP).asComposeRenderEffect()
-                                        }
-                                    }
-                                } else if (dialogParams.blurRadius > 0f) {
-                                    val blurPx = with(density) { dialogParams.blurRadius.dp.toPx() }
-                                    renderEffect = android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP).asComposeRenderEffect()
-                                }
-                            }
-                        }
-                        .drawBehind {
-                            drawRect(color = barBgColor)
-                            if (dialogParams.whitePoint > 0f) {
-                                drawRect(color = Color.White.copy(alpha = (dialogParams.whitePoint * 0.3f).coerceIn(0f, 0.4f)))
-                            }
-                        },
+                        .liquidGlass(
+                            params = dialogParams,
+                            shape = RoundedCornerShape(24.dp),
+                            cornerRadius = 24.dp,
+                            tint = barBgColor,
+                        ),
                 )
 
                 // 2. 顶层 前景输入表单内容
@@ -336,8 +295,8 @@ fun MainScreen(
                     // 客户端类型选择 (Transmission / qBittorrent)
                     Surface(
                         shape = RoundedCornerShape(100.dp),
-                        color = if (isDark) Color(0xFF131B24) else Color(0xFFF0F2F5),
-                        border = BorderStroke(1.dp, if (isDark) Color(0x22FFFFFF) else Color(0xFFE0E0E0)),
+                        color = palette.chip,
+                        border = BorderStroke(1.dp, palette.border),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(38.dp),
@@ -361,7 +320,7 @@ fun MainScreen(
                                         text = "Transmission",
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (clientTypeInput == ServerConfig.CLIENT_TRANSMISSION) Color.White else primaryTextColor,
+                                        color = if (clientTypeInput == ServerConfig.CLIENT_TRANSMISSION) palette.onAccent else palette.textSecondary,
                                     )
                                 }
                             }
@@ -379,7 +338,7 @@ fun MainScreen(
                                         text = "qBittorrent",
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (clientTypeInput == ServerConfig.CLIENT_QBITTORRENT) Color.White else primaryTextColor,
+                                        color = if (clientTypeInput == ServerConfig.CLIENT_QBITTORRENT) palette.onAccent else palette.textSecondary,
                                     )
                                 }
                             }
@@ -401,14 +360,7 @@ fun MainScreen(
                             shape = RoundedCornerShape(12.dp),
                             singleLine = true,
                             label = { Text(stringResource(R.string.label_alias)) },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = accentColor,
-                                unfocusedBorderColor = if (isDark) Color(0xFF455A64) else Color(0xFFB0BEC5),
-                                focusedLabelColor = accentColor,
-                                unfocusedLabelColor = if (isDark) Color(0xFF90CAF9) else Color(0xFF636E72),
-                                focusedTextColor = primaryTextColor,
-                                unfocusedTextColor = primaryTextColor,
-                            ),
+                            colors = outlinedFieldColors(palette),
                         )
 
                         val avatarBitmap = remember(avatarUriInput) {
@@ -430,7 +382,7 @@ fun MainScreen(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (isDark) Color(0xFF263445) else Color(0xFFF0F2F5),
+                                color = if (isDark) Color(0xFF16202C) else Color(0xFFF5F7FA),
                                 border = BorderStroke(1.5.dp, accentColor),
                                 shadowElevation = 2.dp,
                                 modifier = Modifier
@@ -441,7 +393,7 @@ fun MainScreen(
                                         onLongClick = {
                                             if (avatarUriInput.isNotBlank()) {
                                                 avatarUriInput = ""
-                                                Toast.makeText(context, "图片图标已重置", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, context.getString(R.string.msg_avatar_reset), Toast.LENGTH_SHORT).show()
                                             }
                                         },
                                     ),
@@ -484,14 +436,7 @@ fun MainScreen(
                             keyboardType = KeyboardType.Uri,
                             imeAction = ImeAction.Next,
                         ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = accentColor,
-                            unfocusedBorderColor = if (isDark) Color(0xFF455A64) else Color(0xFFB0BEC5),
-                            focusedLabelColor = accentColor,
-                            unfocusedLabelColor = if (isDark) Color(0xFF90CAF9) else Color(0xFF636E72),
-                            focusedTextColor = primaryTextColor,
-                            unfocusedTextColor = primaryTextColor,
-                        ),
+                        colors = outlinedFieldColors(palette),
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -508,14 +453,7 @@ fun MainScreen(
                             keyboardType = KeyboardType.Text,
                             imeAction = ImeAction.Next,
                         ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = accentColor,
-                            unfocusedBorderColor = if (isDark) Color(0xFF455A64) else Color(0xFFB0BEC5),
-                            focusedLabelColor = accentColor,
-                            unfocusedLabelColor = if (isDark) Color(0xFF90CAF9) else Color(0xFF636E72),
-                            focusedTextColor = primaryTextColor,
-                            unfocusedTextColor = primaryTextColor,
-                        ),
+                        colors = outlinedFieldColors(palette),
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -548,14 +486,7 @@ fun MainScreen(
                                 onLoginClick(hostInput, userInput, passInput, clientTypeInput)
                             },
                         ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = accentColor,
-                            unfocusedBorderColor = if (isDark) Color(0xFF455A64) else Color(0xFFB0BEC5),
-                            focusedLabelColor = accentColor,
-                            unfocusedLabelColor = if (isDark) Color(0xFF90CAF9) else Color(0xFF636E72),
-                            focusedTextColor = primaryTextColor,
-                            unfocusedTextColor = primaryTextColor,
-                        ),
+                        colors = outlinedFieldColors(palette),
                     )
 
                     Spacer(modifier = Modifier.height(20.dp))
@@ -579,7 +510,7 @@ fun MainScreen(
                             Button(
                                 onClick = { performTestConnection() },
                                 shape = RoundedCornerShape(100.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = if (isDark) Color(0xFF131B24) else Color(0xFFF0F2F5)),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.chip),
                                 modifier = Modifier.height(36.dp),
                                 enabled = !isTestingConnection && !isLoggingIn,
                             ) {
@@ -602,7 +533,7 @@ fun MainScreen(
                                 text = stringResource(R.string.btn_save),
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = palette.onAccent,
                             )
                         }
                     }
@@ -615,7 +546,7 @@ fun MainScreen(
             text = "TransSync v$versionName",
             fontSize = 13.5.sp,
             fontWeight = FontWeight.ExtraBold,
-            color = if (isDark) Color.White else Color(0xFF1E2733),
+            color = palette.textTertiary,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()

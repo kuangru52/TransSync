@@ -37,6 +37,7 @@ fun TorrentPeersScreen(
     modifier: Modifier = Modifier,
 ) {
     val isDark = isSystemInDarkTheme()
+    val palette = appPalette(isDark)
     val pullState = rememberPullToRefreshState()
 
     PullToRefreshBox(
@@ -48,8 +49,8 @@ fun TorrentPeersScreen(
                     state = pullState,
                     isRefreshing = isRefreshing,
                     modifier = Modifier.align(Alignment.TopCenter),
-                    containerColor = if (isDark) Color(0xFF212D3B) else Color.White,
-                    color = if (isDark) Color(0xFF00B0FF) else Color(0xFF1D88E3),
+                    containerColor = palette.cardStrong,
+                    color = palette.accent,
                 )
             },
             modifier = modifier.fillMaxSize(),
@@ -65,7 +66,7 @@ fun TorrentPeersScreen(
                 Text(
                     text = "暂无连接节点 (下拉重新汇报)",
                     fontSize = 14.sp,
-                    color = if (isDark) Color(0xFF9EABB8) else Color(0xFF636E72),
+                    color = palette.textSecondary,
                 )
             }
         } else {
@@ -92,10 +93,16 @@ fun PeerCard(
     peer: Peer,
     isDark: Boolean,
 ) {
-    val cardBgColor = if (isDark) Color(0x99141D26) else Color(0xA6FFFFFF)
-    val cardBorderColor = if (isDark) Color(0x3BFFFFFF) else Color(0x55E0E0E0)
-    val primaryTextColor = if (isDark) Color.White else Color(0xFF2D3436)
-    val secondaryTextColor = if (isDark) Color(0xFF9EABB8) else Color(0xFF636E72)
+    val palette = appPalette(isDark)
+    // 每张节点卡片按 IP 取稳定色：同一个节点刷新多少次都是同一个颜色，不会一闪一变。
+    val peerVisual = remember(peer.address, isDark) { TrackerColors.of(peer.address, isDark) }
+    val cardBgColor = remember(peer.address, isDark, palette.card) {
+        TrackerColors.tintCard(palette.card, peer.address, isDark)
+    }
+    val cardBorderColor = remember(peer.address, isDark, palette.border) {
+        TrackerColors.tintCardBorder(palette.border, peer.address, isDark)
+    }
+    val secondaryTextColor = palette.textSecondary
 
     val context = androidx.compose.ui.platform.LocalContext.current
     var countryEmoji by remember(peer.address) { mutableStateOf<String?>(null) }
@@ -137,7 +144,7 @@ fun PeerCard(
                         text = peer.address,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = primaryTextColor,
+                        color = peerVisual.text,
                     )
                 }
 
@@ -169,7 +176,7 @@ fun PeerCard(
                 Text(
                     text = "进度: ${(peer.progress * 100).toInt()}%",
                     fontSize = 11.sp,
-                    color = secondaryTextColor,
+                    color = MetricColors.progress(peer.progress.toFloat(), isDark),
                     modifier = Modifier.weight(1f),
                 )
 
@@ -178,14 +185,14 @@ fun PeerCard(
                         text = "↓ ${FormatUtils.formatSpeed(peer.rateToClient.toDouble())}",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = secondaryTextColor,
+                        color = palette.statusDownloading,
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "↑ ${FormatUtils.formatSpeed(peer.rateToPeer.toDouble())}",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = secondaryTextColor,
+                        color = palette.statusSeeding,
                     )
                 }
             }

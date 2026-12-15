@@ -89,13 +89,10 @@ fun SettingsScreen(
     var currentLanguage by remember { mutableStateOf(SettingsManager.getLanguage(context)) }
     var isPrivacyMode by remember { mutableStateOf(SettingsManager.isPrivacyMode(context)) }
     var isPeerGeoEnabled by remember { mutableStateOf(SettingsManager.isPeerGeoEnabled(context)) }
-    var isDeveloperMode by remember { mutableStateOf(SettingsManager.isDeveloperMode(context)) }
     var customTrackerMappings by remember { mutableStateOf(SettingsManager.getCustomTrackerMappings(context)) }
     var updateInfoState by remember { mutableStateOf(UpdateCheckUtils.cachedUpdateInfo) }
     var showSettingsUpdateDialogState by remember { mutableStateOf(value = false) }
 
-    var isThemeExpanded by remember { mutableStateOf(value = true) }
-    var isLanguageExpanded by remember { mutableStateOf(value = false) }
     var currentWallpaperMode by remember { mutableStateOf(SettingsManager.getWallpaperMode(context)) }
     var localWallpaperUris by remember { mutableStateOf(SettingsManager.getLocalWallpaperUris(context)) }
     var wallpaperBlur by remember { mutableFloatStateOf(SettingsManager.getWallpaperBlur(context)) }
@@ -170,11 +167,25 @@ fun SettingsScreen(
             } catch (_: Exception) { null }
         } else null
     }
+    // 只录壁纸的图层：顶栏玻璃贴在自己所属的内容里，绝不能用 backdropLayer（那样是把
+    // 正在录制的层画进自己内部，渲染线程会无限递归直接 SIGSEGV），只能用壁纸层采样。
+    val wallpaperLayer = remember(dialogSessionKey, isInspection) {
+        if (!isInspection) {
+            try {
+                graphicsContext.createGraphicsLayer()
+            } catch (_: Exception) { null }
+        } else null
+    }
     DisposableEffect(dialogSessionKey, isInspection) {
         onDispose {
             if (backdropLayer != null) {
                 try {
                     graphicsContext.releaseGraphicsLayer(backdropLayer)
+                } catch (_: Exception) {}
+            }
+            if (wallpaperLayer != null) {
+                try {
+                    graphicsContext.releaseGraphicsLayer(wallpaperLayer)
                 } catch (_: Exception) {}
             }
         }
@@ -188,11 +199,12 @@ fun SettingsScreen(
         label = "swipeOffset",
     )
 
-    val cardBgColor = if (isDark) Color(0x99141D26) else Color(0xA6FFFFFF)
-    val cardBorderColor = if (isDark) Color(0x3BFFFFFF) else Color(0x55E0E0E0)
-    val primaryTextColor = if (isDark) Color.White else Color(0xFF2D3436)
-    val secondaryTextColor = if (isDark) Color(0xFF9EABB8) else Color(0xFF636E72)
-    val accentColor = if (isDark) Color(0xFF42A5F5) else Color(0xFF40C4FF)
+    val palette = appPalette(isDark)
+    val cardBgColor = palette.card
+    val cardBorderColor = palette.border
+    val primaryTextColor = palette.textPrimary
+    val secondaryTextColor = palette.textSecondary
+    val accentColor = palette.accent
 
     val settingsView = LocalView.current
     var settingsViewLocation by remember { mutableStateOf(Offset.Zero) }
@@ -246,13 +258,14 @@ fun SettingsScreen(
                 drawContent()
             }
     ) {
+        // 壁纸层：单独录一份只含壁纸的图层，供顶栏玻璃采样用。
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithContent {
-                    if (backdropLayer != null) {
+                    if (wallpaperLayer != null) {
                         try {
-                            backdropLayer.record {
+                            wallpaperLayer.record {
                                 this@drawWithContent.drawContent()
                             }
                         } catch (_: Exception) {}
@@ -265,7 +278,7 @@ fun SettingsScreen(
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = if (currentWallpaperMode != "none") Color.Transparent else if (isDark) Color(0xFF161F29) else Color(0xFFF0F2F5),
+            containerColor = if (currentWallpaperMode != "none") Color.Transparent else if (isDark) Color(0xFF0E141D) else Color(0xFFF5F7FA),
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {},
         ) { innerPadding ->
@@ -282,345 +295,45 @@ fun SettingsScreen(
                         .padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                // 【置于最顶端】1. 服务器连接配置卡片 (直接在卡片内呈现全量服务器管理与一键切换，默认展开，点击标题可折叠/展开)
-                var isServerListExpanded by remember { mutableStateOf(true) }
-
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = cardBgColor,
-                    border = BorderStroke(1.dp, cardBorderColor)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.clickable { isServerListExpanded = !isServerListExpanded }
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.settings_title_server),
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = primaryTextColor
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Icon(
-                                    painter = painterResource(id = if (isServerListExpanded) R.drawable.ic_arrow_down else R.drawable.ic_arrow_right),
-                                    contentDescription = if (isServerListExpanded) "折叠列表" else "展开列表",
-                                    tint = secondaryTextColor,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-
-                            IconButton(onClick = { showCreateServerDialog = true }) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = "添加",
-                                    tint = accentColor,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-
-                        if (isServerListExpanded) {
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                            serversList.forEach { server ->
-                                val isActive = server.id == (activeServer?.id ?: "")
-
-                                val avatarBitmap = remember(server.avatarUri) {
-                                    if (server.avatarUri.isNotBlank()) {
-                                        try {
-                                            val file = java.io.File(server.avatarUri)
-                                            if (file.exists()) {
-                                                android.graphics.BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
-                                            } else null
-                                        } catch (_: Exception) { null }
-                                    } else null
-                                }
-
-                                Surface(
-                                    onClick = {
-                                        if (!isActive) {
-                                            ServerManager.setActiveServer(context, server.id)
-                                            serversList = ServerManager.getServers(context)
-                                            activeServer = ServerManager.getActiveServer(context)
-
-                                            Toast.makeText(context, context.getString(R.string.msg_switching), Toast.LENGTH_SHORT).show()
-                                            AppRestartUtils.restartApp(context)
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (isActive) accentColor.copy(alpha = 0.22f) else (if (isDark) Color(0x66131B24) else Color(0x66FFFFFF)),
-                                    border = BorderStroke(1.dp, if (isActive) accentColor else (if (isDark) Color(0x3BFFFFFF) else Color(0x55E0E0E0)))
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        val urlLower = server.rpcUrl.trim().lowercase()
-                                        var isSelfSigned by remember(server.rpcUrl) { mutableStateOf(false) }
-
-                                        LaunchedEffect(server.rpcUrl) {
-                                            if (urlLower.startsWith("https://")) {
-                                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                    isSelfSigned = SslCheckUtils.isSelfSignedSsl(server.rpcUrl)
-                                                }
-                                            }
-                                        }
-
-                                        val badgeColor = when {
-                                            urlLower.startsWith("http://") -> Color(0xFFFF5252) // 红色圆叹号：HTTP 明文不安全
-                                            urlLower.startsWith("https://") && isSelfSigned -> Color(0xFFFFC107) // 黄色圆叹号：自签名 / mkcert 证书
-                                            else -> null // Let's Encrypt 等权威 CA -> 100% 受信任，无警告
-                                        }
-
-                                        Box(
-                                            modifier = Modifier.size(36.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = if (isActive) accentColor else (if (isDark) Color(0x33FFFFFF) else Color(0xFFE0E0E0)),
-                                                modifier = Modifier.fillMaxSize()
-                                            ) {
-                                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                    if (avatarBitmap != null) {
-                                                        Image(
-                                                            bitmap = avatarBitmap,
-                                                            contentDescription = server.alias,
-                                                            contentScale = ContentScale.Crop,
-                                                            modifier = Modifier.fillMaxSize().clip(CircleShape)
-                                                        )
-                                                    } else {
-                                                        Text(
-                                                            text = server.alias.trim().take(1).ifEmpty { "S" },
-                                                            fontSize = 15.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = Color.White
-                                                        )
-                                                    }
-                                                }
-                                            }
-
-                                            if (badgeColor != null) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .offset(x = 2.dp, y = (-2).dp)
-                                                        .size(14.dp)
-                                                        .clip(CircleShape)
-                                                        .background(if (isDark) Color(0xFF1F2A38) else Color.White)
-                                                        .padding(1.dp),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        painter = painterResource(id = R.drawable.ic_exclamation_circle),
-                                                        contentDescription = "连接安全提示",
-                                                        tint = badgeColor,
-                                                        modifier = Modifier.size(12.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        Spacer(modifier = Modifier.width(10.dp))
-
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(
-                                                    text = server.alias.ifEmpty { "Transmission" },
-                                                    fontSize = 14.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = primaryTextColor
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = "(${if (server.clientType == ServerConfig.CLIENT_QBITTORRENT) "qBittorrent" else "Transmission"})",
-                                                    fontSize = 11.5.sp,
-                                                    color = secondaryTextColor
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = server.rpcUrl,
-                                                fontSize = 12.sp,
-                                                color = secondaryTextColor,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = if (isPrivacyMode) Modifier.blur(6.dp) else Modifier
-                                            )
-                                        }
-
-                                        IconButton(onClick = { editingServerTarget = server }, modifier = Modifier.size(32.dp)) {
-                                            Icon(imageVector = Icons.Default.Edit, contentDescription = "编辑", tint = secondaryTextColor, modifier = Modifier.size(18.dp))
-                                        }
-
-                                        Spacer(modifier = Modifier.width(4.dp))
-
-                                        IconButton(
-                                            onClick = {
-                                                serverToDeleteTarget = server
-                                            },
-                                            modifier = Modifier.size(32.dp)
-                                        ) {
-                                            Icon(imageVector = Icons.Default.Delete, contentDescription = "删除", tint = Color(0xFFFF5252), modifier = Modifier.size(18.dp))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                }
+                // 1. 服务器连接配置卡片
+                ServerSectionCard(
+                    servers = serversList,
+                    activeServerId = activeServer?.id ?: "",
+                    palette = palette,
+                    isPrivacyMode = isPrivacyMode,
+                    onSelect = { server ->
+                        ServerManager.setActiveServer(context, server.id)
+                        serversList = ServerManager.getServers(context)
+                        activeServer = ServerManager.getActiveServer(context)
+                        Toast.makeText(context, context.getString(R.string.msg_switching), Toast.LENGTH_SHORT).show()
+                        AppRestartUtils.restartApp(context)
+                    },
+                    onEdit = { server -> editingServerTarget = server },
+                    onDelete = { server -> serverToDeleteTarget = server },
+                    onAdd = { showCreateServerDialog = true },
+                )
 
                 // 2. 主题与壁纸卡片 (折叠开合 + 模式切换 + Bing 壁纸 + 本地轮播 + 实时高斯模糊 Slider)
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = cardBgColor,
-                    border = BorderStroke(1.dp, cardBorderColor)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .animateContentSize(animationSpec = spring(dampingRatio = 0.8f, stiffness = 350f))
-                            .padding(16.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { isThemeExpanded = !isThemeExpanded },
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.settings_title_theme_wallpaper),
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = primaryTextColor
-                            )
-                            Icon(
-                                imageVector = if (isThemeExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                contentDescription = if (isThemeExpanded) "折叠" else "展开",
-                                tint = secondaryTextColor,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
-                        if (isThemeExpanded) {
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            Text(
-                                text = stringResource(R.string.settings_title_theme),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = secondaryTextColor
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            CompactSegmentedGroup(
-                                options = listOf(
-                                    stringResource(R.string.settings_theme_system) to "system",
-                                    stringResource(R.string.settings_theme_light) to "light",
-                                    stringResource(R.string.settings_theme_dark) to "dark"
-                                ),
-                                selectedKey = currentThemeMode,
-                                onOptionSelected = { mode ->
-                                    currentThemeMode = mode
-                                    SettingsManager.setThemeMode(context, mode)
-                                }
-                            )
-
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            Text(
-                                text = stringResource(R.string.label_wallpaper_mode),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = secondaryTextColor
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            CompactSegmentedGroup(
-                                options = listOf(
-                                    stringResource(R.string.wallpaper_none) to "none",
-                                    stringResource(R.string.wallpaper_bing) to "bing",
-                                    stringResource(R.string.wallpaper_local) to "local"
-                                ),
-                                selectedKey = currentWallpaperMode,
-                                onOptionSelected = { mode ->
-                                    currentWallpaperMode = mode
-                                    SettingsManager.setWallpaperMode(context, mode)
-                                }
-                            )
-
-                            if (currentWallpaperMode == "local") {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    OutlinedButton(
-                                        onClick = { multipleImagePickerLauncher.launch("image/*") },
-                                        shape = RoundedCornerShape(100.dp),
-                                        modifier = Modifier.height(36.dp)
-                                    ) {
-                                        Text(stringResource(R.string.btn_select_local_images), fontSize = 12.5.sp, color = primaryTextColor)
-                                    }
-
-                                    Text(
-                                        text = if (localWallpaperUris.isNotEmpty()) stringResource(R.string.local_wallpaper_selected, localWallpaperUris.size) else stringResource(R.string.msg_no_images_selected),
-                                        fontSize = 11.5.sp,
-                                        color = secondaryTextColor
-                                    )
-                                }
-                            }
-
-                            if (currentWallpaperMode != "none") {
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.label_wallpaper_blur),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = secondaryTextColor
-                                    )
-                                    Text(
-                                        text = "${wallpaperBlur.toInt()}dp",
-                                        fontSize = 12.sp,
-                                        color = primaryTextColor,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                LiquidGlassSlider(
-                                    value = wallpaperBlur,
-                                    onValueChange = {
-                                        wallpaperBlur = it
-                                        SettingsManager.setWallpaperBlur(context, it)
-                                    },
-                                    valueRange = 0f..100f,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                    }
-                }
+                ThemeWallpaperCard(
+                    palette = palette,
+                    themeMode = currentThemeMode,
+                    wallpaperMode = currentWallpaperMode,
+                    localWallpaperCount = localWallpaperUris.size,
+                    wallpaperBlur = wallpaperBlur,
+                    onThemeSelected = { mode ->
+                        currentThemeMode = mode
+                        SettingsManager.setThemeMode(context, mode)
+                    },
+                    onWallpaperModeSelected = { mode ->
+                        currentWallpaperMode = mode
+                        SettingsManager.setWallpaperMode(context, mode)
+                    },
+                    onPickLocalImages = { multipleImagePickerLauncher.launch("image/*") },
+                    onWallpaperBlurChange = { value ->
+                        wallpaperBlur = value
+                        SettingsManager.setWallpaperBlur(context, value)
+                    },
+                )
 
                 // 3. 自定义 Tracker 映射卡片
                 Surface(
@@ -654,201 +367,45 @@ fun SettingsScreen(
                 }
 
                 // 4. 隐私与安全卡片 (隐私模式开关)
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = cardBgColor,
-                    border = BorderStroke(1.dp, cardBorderColor)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.settings_title_privacy),
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = primaryTextColor,
-                            )
-                            Switch(
-                                checked = isPrivacyMode,
-                                onCheckedChange = { enabled ->
-                                    isPrivacyMode = enabled
-                                    SettingsManager.setPrivacyMode(context, enabled)
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = accentColor,
-                                ),
-                            )
-                        }
-                        HorizontalDivider(color = cardBorderColor.copy(alpha = 0.65f))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.settings_peer_geo_title),
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = primaryTextColor,
-                                )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    text = stringResource(R.string.settings_peer_geo_summary),
-                                    fontSize = 11.5.sp,
-                                    color = secondaryTextColor,
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Switch(
-                                checked = isPeerGeoEnabled,
-                                onCheckedChange = { enabled ->
-                                    isPeerGeoEnabled = enabled
-                                    SettingsManager.setPeerGeoEnabled(context, enabled)
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = accentColor,
-                                ),
-                            )
-                        }
-                    }
-                }
+                // 4. 隐私与安全卡片 (隐私模式开关)
+                PrivacySecurityCard(
+                    palette = palette,
+                    isPrivacyMode = isPrivacyMode,
+                    isPeerGeoEnabled = isPeerGeoEnabled,
+                    onPrivacyModeChange = { enabled ->
+                        isPrivacyMode = enabled
+                        SettingsManager.setPrivacyMode(context, enabled)
+                    },
+                    onPeerGeoChange = { enabled ->
+                        isPeerGeoEnabled = enabled
+                        SettingsManager.setPeerGeoEnabled(context, enabled)
+                    },
+                )
 
                 // 5. 应用语言卡片 (折叠开合 + 语言切换)
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = cardBgColor,
-                    border = BorderStroke(1.dp, cardBorderColor)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .animateContentSize(animationSpec = spring(dampingRatio = 0.8f, stiffness = 350f))
-                            .padding(16.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { isLanguageExpanded = !isLanguageExpanded },
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.settings_title_language),
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = primaryTextColor
-                            )
-                            Icon(
-                                imageVector = if (isLanguageExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                contentDescription = if (isLanguageExpanded) "折叠" else "展开",
-                                tint = secondaryTextColor,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
-                        if (isLanguageExpanded) {
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            CompactSegmentedGroup(
-                                options = listOf(
-                                    stringResource(R.string.settings_lang_system) to "system",
-                                    stringResource(R.string.settings_lang_zh) to "zh",
-                                    stringResource(R.string.settings_lang_en) to "en"
-                                ),
-                                selectedKey = currentLanguage,
-                                onOptionSelected = { lang ->
-                                    currentLanguage = lang
-                                    SettingsManager.setLanguage(context, lang)
-                                }
-                            )
-                        }
-                    }
-                }
+                // 5. 应用语言卡片 (折叠开合 + 语言切换)
+                LanguageCard(
+                    palette = palette,
+                    language = currentLanguage,
+                    onLanguageSelected = { lang ->
+                        currentLanguage = lang
+                        SettingsManager.setLanguage(context, lang)
+                    },
+                )
 
                 // 6. 底部居中版本号 (彩蛋：连点 5 次切换开发者模式，支持 GitHub Releases 在线更新提醒)
-                val versionName = BuildConfig.VERSION_NAME
-
-                var devModeTapCount by remember { mutableIntStateOf(0) }
-                var lastTapTimeMs by remember { mutableLongStateOf(0L) }
-
+                // 6. 底部居中版本号
                 LaunchedEffect(Unit) {
                     if (updateInfoState == null) {
                         updateInfoState = UpdateCheckUtils.checkForUpdates(context)
                     }
                 }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 16.dp, bottom = 12.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "TransSync v$versionName",
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isDeveloperMode) Color(0xFFFF5252) else secondaryTextColor,
-                        modifier = Modifier.clickable {
-                            val currentTime = System.currentTimeMillis()
-                            if ((currentTime - lastTapTimeMs) < 600L) {
-                                devModeTapCount++
-                            } else {
-                                devModeTapCount = 1
-                            }
-                            lastTapTimeMs = currentTime
-
-                            if (devModeTapCount >= 5) {
-                                devModeTapCount = 0
-                                val newDevMode = !isDeveloperMode
-                                isDeveloperMode = newDevMode
-                                SettingsManager.setDeveloperMode(context, newDevMode)
-                                if (newDevMode) {
-                                    Toast.makeText(context, context.getString(R.string.msg_dev_mode_on), Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(context, context.getString(R.string.msg_dev_mode_off), Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }
-                    )
-
-                    if (updateInfoState?.hasUpdate == true) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            onClick = {
-                                showSettingsUpdateDialogState = true
-                            },
-                            shape = RoundedCornerShape(100.dp),
-                            color = Color(0xFFFF5252),
-                            shadowElevation = 2.dp
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.update_badge_format, updateInfoState?.latestVersion ?: ""),
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                )
-                            }
-                        }
-                    }
-                }
+                SettingsVersionFooter(
+                    palette = palette,
+                    updateInfo = updateInfoState,
+                    onShowUpdate = { showSettingsUpdateDialogState = true },
+                )
             }
 
             val backSwipeRatio = with(LocalDensity.current) { (animatedSwipeOffset / 120.dp.toPx()).coerceIn(0f, 1f) }
@@ -856,7 +413,7 @@ fun SettingsScreen(
             SettingsTopBar(
                 onBackClick = onBackClick,
                 backSwipeRatio = backSwipeRatio,
-                backdropLayer = backdropLayer,
+                backdropLayer = wallpaperLayer,
                 isDark = isDark,
                 modifier = Modifier.align(Alignment.TopStart)
             )
@@ -864,106 +421,666 @@ fun SettingsScreen(
     }
 }
 
-    // 添加自定义 Tracker 映射弹窗
+    SettingsDialogs(
+        isDark = isDark,
+        backdropLayer = backdropLayer,
+        boxPositionInRoot = settingsViewLocation,
+        activeServerId = activeServer?.id ?: "",
+        customTrackerMappings = customTrackerMappings,
+        serverToDelete = serverToDeleteTarget,
+        editingServer = editingServerTarget,
+        showCreateServerDialog = showCreateServerDialog,
+        showAddTrackerDialog = showAddTrackerDialog,
+        updateInfo = updateInfoState,
+        showUpdateDialog = showSettingsUpdateDialogState,
+        onSaveTrackerMappings = { updatedMap ->
+            SettingsManager.saveCustomTrackerMappings(context, updatedMap)
+            customTrackerMappings = SettingsManager.getCustomTrackerMappings(context)
+            showAddTrackerDialog = false
+        },
+        onDismissTrackerDialog = { showAddTrackerDialog = false },
+        onConfirmDelete = { serverToDelete ->
+            val isDeletingActiveServer = serverToDelete.id == (activeServer?.id ?: "")
+            ServerManager.deleteServer(context, serverToDelete.id)
+            val remainingServers = ServerManager.getServers(context)
+            serversList = remainingServers
+            activeServer = ServerManager.getActiveServer(context)
+            serverToDeleteTarget = null
+
+            if (remainingServers.isEmpty()) {
+                Toast.makeText(context, context.getString(R.string.msg_server_deleted_returning), Toast.LENGTH_SHORT).show()
+                val intent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                }
+                context.startActivity(intent)
+                context.findActivity()?.finish()
+            } else if (isDeletingActiveServer) {
+                Toast.makeText(context, context.getString(R.string.msg_switching), Toast.LENGTH_SHORT).show()
+                AppRestartUtils.restartApp(context)
+            } else {
+                Toast.makeText(context, context.getString(R.string.msg_server_deleted), Toast.LENGTH_SHORT).show()
+            }
+        },
+        onDismissDelete = { serverToDeleteTarget = null },
+        onSaveEditedServer = { updatedServer, wasActive ->
+            ServerManager.saveServer(context, updatedServer)
+            serversList = ServerManager.getServers(context)
+            activeServer = ServerManager.getActiveServer(context)
+            editingServerTarget = null
+            if (wasActive) {
+                Toast.makeText(context, context.getString(R.string.msg_switching), Toast.LENGTH_SHORT).show()
+                AppRestartUtils.restartApp(context)
+            }
+        },
+        onDismissEdit = { editingServerTarget = null },
+        onCreateServer = { newServer ->
+            ServerManager.saveServer(context, newServer)
+            serversList = ServerManager.getServers(context)
+            activeServer = ServerManager.getActiveServer(context)
+            showCreateServerDialog = false
+        },
+        onDismissCreate = { showCreateServerDialog = false },
+        onDismissUpdate = { showSettingsUpdateDialogState = false },
+    )
+}
+
+/**
+ * 设置页的五个弹窗收口在这里。
+ *
+ * 之前它们散在主界面函数体尾部（缩进只有 4 格、和卡片逻辑搅在一起），主函数一路涨到 900 行。
+ * 现在主界面只负责「状态 + 卡片」，弹窗按各自的显示条件在这里统一编排，
+ * 所有副作用（建服务器、删服务器、重启 App）仍然通过回调交回主界面执行。
+ */
+@Composable
+private fun SettingsDialogs(
+    isDark: Boolean,
+    backdropLayer: GraphicsLayer?,
+    boxPositionInRoot: Offset,
+    activeServerId: String,
+    customTrackerMappings: Map<String, String>,
+    serverToDelete: ServerConfig?,
+    editingServer: ServerConfig?,
+    showCreateServerDialog: Boolean,
+    showAddTrackerDialog: Boolean,
+    updateInfo: UpdateInfo?,
+    showUpdateDialog: Boolean,
+    onSaveTrackerMappings: (Map<String, String>) -> Unit,
+    onDismissTrackerDialog: () -> Unit,
+    onConfirmDelete: (ServerConfig) -> Unit,
+    onDismissDelete: () -> Unit,
+    onSaveEditedServer: (ServerConfig, Boolean) -> Unit,
+    onDismissEdit: () -> Unit,
+    onCreateServer: (ServerConfig) -> Unit,
+    onDismissCreate: () -> Unit,
+    onDismissUpdate: () -> Unit,
+) {
+    val palette = appPalette(isDark)
+
+    // 1. 自定义 Tracker 映射
     if (showAddTrackerDialog) {
         AddCustomTrackerDialog(
             existingMappings = customTrackerMappings,
             backdropLayer = backdropLayer,
-            boxPositionInRoot = settingsViewLocation,
-            onSave = { updatedMap ->
-                SettingsManager.saveCustomTrackerMappings(context, updatedMap)
-                customTrackerMappings = SettingsManager.getCustomTrackerMappings(context)
-                showAddTrackerDialog = false
-            },
-            onDismiss = { showAddTrackerDialog = false }
+            boxPositionInRoot = boxPositionInRoot,
+            onSave = onSaveTrackerMappings,
+            onDismiss = onDismissTrackerDialog,
         )
     }
 
-    // 删除服务器二次确认弹窗 (使用全统一液态玻璃弹窗)
-    serverToDeleteTarget?.let { serverToDelete ->
+    // 2. 删除服务器二次确认
+    serverToDelete?.let { target ->
         LiquidGlassDialog(
-            onDismissRequest = { serverToDeleteTarget = null },
+            onDismissRequest = onDismissDelete,
             backdropLayer = backdropLayer,
-            boxPositionInRoot = settingsViewLocation,
+            boxPositionInRoot = boxPositionInRoot,
             title = stringResource(R.string.dialog_delete_server_title),
             confirmButtonText = stringResource(R.string.btn_delete),
-            confirmButtonColor = Color(0xFFFF5252),
-            onConfirm = {
-                val isDeletingActiveServer = serverToDelete.id == (activeServer?.id ?: "")
-                ServerManager.deleteServer(context, serverToDelete.id)
-                val remainingServers = ServerManager.getServers(context)
-                serversList = remainingServers
-                activeServer = ServerManager.getActiveServer(context)
-                serverToDeleteTarget = null
-
-                if (remainingServers.isEmpty()) {
-                    Toast.makeText(context, context.getString(R.string.msg_server_deleted_returning), Toast.LENGTH_SHORT).show()
-                    val intent = Intent(context, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                    }
-                    context.startActivity(intent)
-                    context.findActivity()?.finish()
-                } else if (isDeletingActiveServer) {
-                    Toast.makeText(context, context.getString(R.string.msg_switching), Toast.LENGTH_SHORT).show()
-                    AppRestartUtils.restartApp(context)
-                } else {
-                    Toast.makeText(context, context.getString(R.string.msg_server_deleted), Toast.LENGTH_SHORT).show()
-                }
-            },
+            confirmButtonColor = palette.statusError,
+            onConfirm = { onConfirmDelete(target) },
         ) {
             Text(
-                text = stringResource(R.string.dialog_delete_server_text, serverToDelete.alias.ifEmpty { "Transmission" }),
+                text = stringResource(R.string.dialog_delete_server_text, target.alias.ifEmpty { "Transmission" }),
                 fontSize = 15.sp,
-                color = if (isDark) Color.White else Color(0xFF2D3436),
+                color = palette.textPrimary,
             )
         }
     }
 
-    // 编辑已有服务器弹窗
-    editingServerTarget?.let { server ->
+    // 3. 编辑已有服务器
+    editingServer?.let { server ->
         ServerEditDialog(
             initialServer = server,
             backdropLayer = backdropLayer,
-            boxPositionInRoot = settingsViewLocation,
-            onSave = { updated ->
-                val wasActive = server.id == (activeServer?.id ?: "")
-                ServerManager.saveServer(context, updated)
-                serversList = ServerManager.getServers(context)
-                activeServer = ServerManager.getActiveServer(context)
-                editingServerTarget = null
-
-                if (wasActive) {
-                    Toast.makeText(context, context.getString(R.string.msg_switching), Toast.LENGTH_SHORT).show()
-                    AppRestartUtils.restartApp(context)
-                }
-            },
-            onDismiss = { editingServerTarget = null }
+            boxPositionInRoot = boxPositionInRoot,
+            onSave = { updated -> onSaveEditedServer(updated, server.id == activeServerId) },
+            onDismiss = onDismissEdit,
         )
     }
 
-    // 添加新服务器弹窗
+    // 4. 新增服务器
     if (showCreateServerDialog) {
         ServerEditDialog(
             initialServer = null,
             backdropLayer = backdropLayer,
-            boxPositionInRoot = settingsViewLocation,
-            onSave = { newServer ->
-                ServerManager.saveServer(context, newServer)
-                serversList = ServerManager.getServers(context)
-                activeServer = ServerManager.getActiveServer(context)
-                showCreateServerDialog = false
-            },
-            onDismiss = { showCreateServerDialog = false }
+            boxPositionInRoot = boxPositionInRoot,
+            onSave = { newServer -> onCreateServer(newServer) },
+            onDismiss = onDismissCreate,
         )
     }
 
-    if (showSettingsUpdateDialogState && updateInfoState != null) {
+    // 5. 版本更新提示
+    if (showUpdateDialog && updateInfo != null) {
         AppUpdateDialog(
-            updateInfo = updateInfoState!!,
+            updateInfo = updateInfo,
             backdropLayer = backdropLayer,
-            boxPositionInRoot = settingsViewLocation,
-            onDismiss = { showSettingsUpdateDialogState = false },
+            boxPositionInRoot = boxPositionInRoot,
+            onDismiss = onDismissUpdate,
         )
+    }
+}
+
+/**
+ * 设置页第 1 张卡：服务器连接配置。
+ *
+ * 折叠态自己管，外部只喂数据和动作 —— 真正会写磁盘的"切换服务器后重启"仍留在 SettingsScreen，
+ * 这样这个组件保持无副作用，也方便以后单测/预览。
+ */
+@Composable
+private fun ServerSectionCard(
+    servers: List<ServerConfig>,
+    activeServerId: String,
+    palette: AppPalette,
+    isPrivacyMode: Boolean,
+    onSelect: (ServerConfig) -> Unit,
+    onEdit: (ServerConfig) -> Unit,
+    onDelete: (ServerConfig) -> Unit,
+    onAdd: () -> Unit,
+) {
+    var isExpanded by remember { mutableStateOf(true) }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.border)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { isExpanded = !isExpanded }
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_title_server),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        painter = painterResource(id = if (isExpanded) R.drawable.ic_arrow_down else R.drawable.ic_arrow_right),
+                        contentDescription = if (isExpanded) "折叠列表" else "展开列表",
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                IconButton(onClick = onAdd) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "添加",
+                        tint = palette.accent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            if (isExpanded) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    servers.forEach { server ->
+                        val isActive = server.id == activeServerId
+                        ServerRow(
+                            server = server,
+                            isActive = isActive,
+                            palette = palette,
+                            isPrivacyMode = isPrivacyMode,
+                            onSelect = { if (!isActive) onSelect(server) },
+                            onEdit = { onEdit(server) },
+                            onDelete = { onDelete(server) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ServerRow(
+    server: ServerConfig,
+    isActive: Boolean,
+    palette: AppPalette,
+    isPrivacyMode: Boolean,
+    onSelect: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Surface(
+        onClick = onSelect,
+        shape = RoundedCornerShape(12.dp),
+        color = if (isActive) palette.accentSurface else palette.chip,
+        border = BorderStroke(1.dp, if (isActive) palette.accent else palette.border)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ServerAvatar(
+                alias = server.alias,
+                rpcUrl = server.rpcUrl,
+                avatarUri = server.avatarUri,
+                isActive = isActive,
+                size = 36.dp,
+                activeColor = palette.accent
+            )
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = server.alias.ifEmpty { "Transmission" },
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (server.clientType == ServerConfig.CLIENT_QBITTORRENT) "(qBittorrent)" else "(Transmission)",
+                        fontSize = 11.5.sp,
+                        color = palette.textSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = server.rpcUrl,
+                    fontSize = 12.sp,
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (isPrivacyMode) Modifier.blur(6.dp) else Modifier
+                )
+            }
+
+            IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = "编辑",
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = "删除",
+                    tint = palette.statusError,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 设置页第 2 张卡：主题与壁纸。
+ *
+ * 只负责"呈现 + 上报选择"，写 SettingsManager 的事全由外边做，避免两处都写偏好设置。
+ */
+@Composable
+private fun ThemeWallpaperCard(
+    palette: AppPalette,
+    themeMode: String,
+    wallpaperMode: String,
+    localWallpaperCount: Int,
+    wallpaperBlur: Float,
+    onThemeSelected: (String) -> Unit,
+    onWallpaperModeSelected: (String) -> Unit,
+    onPickLocalImages: () -> Unit,
+    onWallpaperBlurChange: (Float) -> Unit,
+) {
+    var isExpanded by remember { mutableStateOf(true) }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.border)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(animationSpec = spring(dampingRatio = 0.8f, stiffness = 350f))
+                .padding(16.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { isExpanded = !isExpanded },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_title_theme_wallpaper),
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary
+                )
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (isExpanded) "折叠" else "展开",
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            if (isExpanded) {
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = stringResource(R.string.settings_title_theme),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.textSecondary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                CompactSegmentedGroup(
+                    options = listOf(
+                        stringResource(R.string.settings_theme_system) to "system",
+                        stringResource(R.string.settings_theme_light) to "light",
+                        stringResource(R.string.settings_theme_dark) to "dark"
+                    ),
+                    selectedKey = themeMode,
+                    onOptionSelected = onThemeSelected
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = stringResource(R.string.label_wallpaper_mode),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.textSecondary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                CompactSegmentedGroup(
+                    options = listOf(
+                        stringResource(R.string.wallpaper_none) to "none",
+                        stringResource(R.string.wallpaper_bing) to "bing",
+                        stringResource(R.string.wallpaper_local) to "local"
+                    ),
+                    selectedKey = wallpaperMode,
+                    onOptionSelected = onWallpaperModeSelected
+                )
+
+                if (wallpaperMode == "local") {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = onPickLocalImages,
+                            shape = RoundedCornerShape(100.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Text(stringResource(R.string.btn_select_local_images), fontSize = 12.5.sp, color = palette.textPrimary)
+                        }
+
+                        Text(
+                            text = if (localWallpaperCount > 0) {
+                                stringResource(R.string.local_wallpaper_selected, localWallpaperCount)
+                            } else {
+                                stringResource(R.string.msg_no_images_selected)
+                            },
+                            fontSize = 11.5.sp,
+                            color = palette.textSecondary
+                        )
+                    }
+                }
+
+                if (wallpaperMode != "none") {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.label_wallpaper_blur),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.textSecondary
+                        )
+                        Text(
+                            text = "${wallpaperBlur.toInt()}dp",
+                            fontSize = 12.sp,
+                            color = palette.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    LiquidGlassSlider(
+                        value = wallpaperBlur,
+                        onValueChange = onWallpaperBlurChange,
+                        valueRange = 0f..100f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 设置页第 4 张卡：隐私与安全。
+ * 两个开关都是"上报即写盘"，写盘动作由设置页注入，卡片本身不碰 SettingsManager。
+ */
+@Composable
+private fun PrivacySecurityCard(
+    palette: AppPalette,
+    isPrivacyMode: Boolean,
+    isPeerGeoEnabled: Boolean,
+    onPrivacyModeChange: (Boolean) -> Unit,
+    onPeerGeoChange: (Boolean) -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.border)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_title_privacy),
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary,
+                )
+                SettingsSwitch(checked = isPrivacyMode, onCheckedChange = onPrivacyModeChange, palette = palette)
+            }
+            HorizontalDivider(color = palette.border.copy(alpha = 0.65f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_peer_geo_title),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = stringResource(R.string.settings_peer_geo_summary),
+                        fontSize = 11.5.sp,
+                        color = palette.textSecondary,
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                SettingsSwitch(checked = isPeerGeoEnabled, onCheckedChange = onPeerGeoChange, palette = palette)
+            }
+        }
+    }
+}
+
+/** 设置页里统一样式的开关，省得每处都重复一遍 SwitchDefaults.colors。 */
+@Composable
+private fun SettingsSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    palette: AppPalette,
+) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.White,
+            checkedTrackColor = palette.accent,
+        ),
+    )
+}
+
+/** 设置页第 5 张卡：应用语言。 */
+@Composable
+private fun LanguageCard(
+    palette: AppPalette,
+    language: String,
+    onLanguageSelected: (String) -> Unit,
+) {
+    var isExpanded by remember { mutableStateOf(false) }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.border)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(animationSpec = spring(dampingRatio = 0.8f, stiffness = 350f))
+                .padding(16.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { isExpanded = !isExpanded },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_title_language),
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary
+                )
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (isExpanded) "折叠" else "展开",
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            if (isExpanded) {
+                Spacer(modifier = Modifier.height(14.dp))
+
+                CompactSegmentedGroup(
+                    options = listOf(
+                        stringResource(R.string.settings_lang_system) to "system",
+                        stringResource(R.string.settings_lang_zh) to "zh",
+                        stringResource(R.string.settings_lang_en) to "en"
+                    ),
+                    selectedKey = language,
+                    onOptionSelected = onLanguageSelected
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 设置页底部的版本号 + 更新徽标。
+ */
+@Composable
+private fun SettingsVersionFooter(
+    palette: AppPalette,
+    updateInfo: UpdateInfo?,
+    onShowUpdate: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "TransSync v${BuildConfig.VERSION_NAME}",
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.textSecondary,
+        )
+
+        if (updateInfo?.hasUpdate == true) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                onClick = onShowUpdate,
+                shape = RoundedCornerShape(100.dp),
+                color = palette.statusError,
+                shadowElevation = 2.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.update_badge_format, updateInfo.latestVersion),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1032,8 +1149,9 @@ fun ServerEditDialog(
 
     var isTestingConnection by remember { mutableStateOf(false) }
 
-    val primaryTextColor = if (isDark) Color.White else Color(0xFF2D3436)
-    val accentColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF)
+    val palette = appPalette(isDark)
+    val primaryTextColor = palette.textPrimary
+    val accentColor = palette.accent
 
     val dialogTitle = if (initialServer != null) stringResource(R.string.dialog_edit_server_title) else stringResource(R.string.dialog_add_server_title)
 
@@ -1136,7 +1254,7 @@ fun ServerEditDialog(
                     }
                 },
                 shape = RoundedCornerShape(100.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = if (isDark) Color(0xFF131B24) else Color(0xFFF0F2F5)),
+                colors = ButtonDefaults.buttonColors(containerColor = palette.chip),
                 modifier = Modifier.height(36.dp),
                 enabled = !isTestingConnection,
             ) {
@@ -1175,14 +1293,7 @@ fun ServerEditDialog(
                         shape = RoundedCornerShape(12.dp),
                         singleLine = true,
                         label = { Text(stringResource(R.string.label_alias)) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = accentColor,
-                            unfocusedBorderColor = if (isDark) Color(0xFF455A64) else Color(0xFFB0BEC5),
-                            focusedLabelColor = accentColor,
-                            unfocusedLabelColor = if (isDark) Color(0xFF90CAF9) else Color(0xFF636E72),
-                            focusedTextColor = primaryTextColor,
-                            unfocusedTextColor = primaryTextColor
-                        )
+                        colors = outlinedFieldColors(palette),
                     )
 
                     // 右侧：圆形照片图标 (未选中显示照片图标，选中后自动变成所选图片)
@@ -1209,8 +1320,8 @@ fun ServerEditDialog(
                     }
 
                     val editBadgeColor = when {
-                        formattedCheckUrl.startsWith("http://") -> Color(0xFFFF5252)
-                        formattedCheckUrl.startsWith("https://") && isSelfSignedEdit -> Color(0xFFFFC107)
+                        formattedCheckUrl.startsWith("http://") -> appPalette(isDark).statusError
+                        formattedCheckUrl.startsWith("https://") && isSelfSignedEdit -> appPalette(isDark).statusVerifying
                         else -> null
                     }
 
@@ -1222,7 +1333,7 @@ fun ServerEditDialog(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = if (isDark) Color(0xFF263445) else Color(0xFFF0F2F5),
+                            color = if (isDark) Color(0xFF16202C) else Color(0xFFF5F7FA),
                             border = BorderStroke(1.5.dp, accentColor),
                             shadowElevation = 2.dp,
                             modifier = Modifier
@@ -1269,7 +1380,7 @@ fun ServerEditDialog(
                                     .offset(x = 2.dp, y = (-2).dp)
                                     .size(16.dp)
                                     .clip(CircleShape)
-                                    .background(if (isDark) Color(0xFF1F2A38) else Color.White)
+                                    .background(if (isDark) Color(0xFF0E141D) else palette.cardStrong)
                                     .padding(1.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1293,14 +1404,7 @@ fun ServerEditDialog(
                     shape = RoundedCornerShape(12.dp),
                     singleLine = true,
                     label = { Text(stringResource(R.string.label_address)) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = accentColor,
-                        unfocusedBorderColor = if (isDark) Color(0xFF455A64) else Color(0xFFB0BEC5),
-                        focusedLabelColor = accentColor,
-                        unfocusedLabelColor = if (isDark) Color(0xFF90CAF9) else Color(0xFF636E72),
-                        focusedTextColor = primaryTextColor,
-                        unfocusedTextColor = primaryTextColor
-                    )
+                    colors = outlinedFieldColors(palette),
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -1312,14 +1416,7 @@ fun ServerEditDialog(
                     shape = RoundedCornerShape(12.dp),
                     singleLine = true,
                     label = { Text(stringResource(R.string.label_username)) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = accentColor,
-                        unfocusedBorderColor = if (isDark) Color(0xFF455A64) else Color(0xFFB0BEC5),
-                        focusedLabelColor = accentColor,
-                        unfocusedLabelColor = if (isDark) Color(0xFF90CAF9) else Color(0xFF636E72),
-                        focusedTextColor = primaryTextColor,
-                        unfocusedTextColor = primaryTextColor
-                    )
+                    colors = outlinedFieldColors(palette),
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -1345,14 +1442,7 @@ fun ServerEditDialog(
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.Password
                     ),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = accentColor,
-                        unfocusedBorderColor = if (isDark) Color(0xFF455A64) else Color(0xFFB0BEC5),
-                        focusedLabelColor = accentColor,
-                        unfocusedLabelColor = if (isDark) Color(0xFF90CAF9) else Color(0xFF636E72),
-                        focusedTextColor = primaryTextColor,
-                        unfocusedTextColor = primaryTextColor,
-                    )
+                    colors = outlinedFieldColors(palette),
                 )
     }
 }
@@ -1489,9 +1579,10 @@ fun AddCustomTrackerDialog(
         }
     }
 
-    val primaryTextColor = if (isDark) Color.White else Color(0xFF2D3436)
-    val secondaryTextColor = if (isDark) Color(0xFF9EABB8) else Color(0xFF636E72)
-    val accentColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF)
+    val palette = appPalette(isDark)
+    val primaryTextColor = palette.textPrimary
+    val secondaryTextColor = palette.textSecondary
+    val accentColor = palette.accent
 
     LiquidGlassDialog(
         onDismissRequest = onDismiss,
@@ -1560,14 +1651,7 @@ fun AddCustomTrackerDialog(
                     color = secondaryTextColor.copy(alpha = 0.6f),
                 )
             },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = accentColor,
-                unfocusedBorderColor = if (isDark) Color(0xFF455A64) else Color(0xFFB0BEC5),
-                focusedLabelColor = accentColor,
-                unfocusedLabelColor = if (isDark) Color(0xFF90CAF9) else Color(0xFF636E72),
-                focusedTextColor = primaryTextColor,
-                unfocusedTextColor = primaryTextColor,
-            ),
+            colors = outlinedFieldColors(palette),
         )
     }
 }
@@ -1582,11 +1666,12 @@ private fun CompactSegmentedGroup(
     onOptionSelected: (String) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
-    val groupBgColor = if (isDark) Color(0x66131B24) else Color(0x66FFFFFF)
-    val groupBorderColor = if (isDark) Color(0x3BFFFFFF) else Color(0x55E0E0E0)
-    val activeBgColor = if (isDark) Color(0x44FFFFFF) else Color(0x55FFFFFF)
-    val activeBorderColor = if (isDark) Color(0xAAFFFFFF) else Color(0xCCFFFFFF)
-    val textColor = if (isDark) Color(0xDDFFFFFF) else Color(0xFF2D3436)
+    val palette = appPalette(isDark)
+    val groupBgColor = palette.chip
+    val groupBorderColor = palette.border
+    val activeBgColor = palette.accentSurface
+    val activeBorderColor = palette.borderStrong
+    val textColor = palette.textSecondary
 
     Surface(
         shape = RoundedCornerShape(100.dp),
@@ -1623,7 +1708,7 @@ private fun CompactSegmentedGroup(
                             text = label,
                             fontSize = 13.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) (if (isDark) Color.White else Color(0xFF2D3436)) else textColor
+                            color = if (isSelected) palette.accent else textColor
                         )
                     }
                 }
@@ -1647,8 +1732,9 @@ fun LiquidGlassSlider(
     valueRange: ClosedFloatingPointRange<Float> = 0f..100f,
 ) {
     val isDark = isSystemInDarkTheme()
-    val activeColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF0090FF)
-    val inactiveColor = if (isDark) Color(0x33FFFFFF) else Color(0x22000000)
+    val palette = appPalette(isDark)
+    val activeColor = palette.accent
+    val inactiveColor = palette.trackInactive
 
     var sliderWidthPx by remember { mutableFloatStateOf(0f) }
     val normalizedValue = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
@@ -1714,7 +1800,7 @@ fun LiquidGlassSlider(
                         lineHeight = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
-                        color = Color.White
+                        color = palette.onAccent
                     )
                 )
             }

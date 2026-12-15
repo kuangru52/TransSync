@@ -57,14 +57,12 @@ data class Torrent(
     val files: List<TorrentFile>? = null,
     val labels: List<String>? = null,
 
-    // 预处理字段，用于 UI 列表渲染
+    // 预处理字段，用于 UI 列表渲染（displayStatusText / displayColor 从未被任何界面读取，已删除）
     var displaySize: String = "",
-    var displayStatusText: String = "",
     var displayDownloadSpeed: String = "",
     var displayUploadSpeed: String = "",
     var displayStats: String = "",
     var displayProgress: Int = 0,
-    var displayColor: Int = 0,
     var trackerName: String = "",
 )
 

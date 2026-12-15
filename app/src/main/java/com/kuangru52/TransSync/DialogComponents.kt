@@ -56,7 +56,7 @@ fun RenameTorrentDialog(
         boxPositionInRoot = boxPositionInRoot,
         title = stringResource(R.string.dialog_rename_title),
         confirmButtonText = stringResource(R.string.btn_confirm),
-        confirmButtonColor = Color(0xFF1D88E3),
+        confirmButtonColor = appPalette(isDark).accent,
         isConfirmEnabled = (newNameInput.isNotBlank() && newNameInput != targetTorrent.name),
         onConfirm = {
             val nameToSave = newNameInput.trim()
@@ -82,14 +82,7 @@ fun RenameTorrentDialog(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
             label = { Text(stringResource(R.string.hint_new_name)) },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF),
-                unfocusedBorderColor = if (isDark) Color(0xFF455A64) else Color(0xFFB0BEC5),
-                focusedLabelColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF),
-                unfocusedLabelColor = if (isDark) Color(0xFF90CAF9) else Color(0xFF636E72),
-                focusedTextColor = if (isDark) Color.White else Color(0xFF2D3436),
-                unfocusedTextColor = if (isDark) Color.White else Color(0xFF2D3436),
-            ),
+            colors = outlinedFieldColors(appPalette(isDark)),
         )
     }
 }
@@ -152,7 +145,7 @@ fun SetLocationDialog(
         boxPositionInRoot = boxPositionInRoot,
         title = stringResource(R.string.dialog_set_location_title),
         confirmButtonText = stringResource(R.string.btn_confirm),
-        confirmButtonColor = Color(0xFF1D88E3),
+        confirmButtonColor = appPalette(isDark).accent,
         onConfirm = {
             val loc = locationInput.trim()
             onDismiss()
@@ -194,14 +187,14 @@ fun SetLocationDialog(
                     checked = moveData,
                     onCheckedChange = { moveData = it },
                     colors = CheckboxDefaults.colors(
-                        checkedColor = Color(0xFF1D88E3),
+                        checkedColor = appPalette(isDark).accent,
                     ),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = stringResource(R.string.cb_move_data),
                     fontSize = 14.sp,
-                    color = if (isDark) Color.White else Color(0xFF2D3436),
+                    color = appPalette(isDark).textPrimary,
                 )
             }
 
@@ -209,7 +202,7 @@ fun SetLocationDialog(
                 Text(
                     text = freeSpaceText,
                     fontSize = 14.sp,
-                    color = if (isDark) Color(0xFF9EABB8) else Color(0xFF636E72),
+                    color = appPalette(isDark).textSecondary,
                 )
             }
         }
@@ -247,7 +240,7 @@ fun SetHrDialog(
         boxPositionInRoot = boxPositionInRoot,
         title = stringResource(R.string.menu_set_hr),
         confirmButtonText = stringResource(R.string.btn_confirm),
-        confirmButtonColor = Color(0xFF1D88E3),
+        confirmButtonColor = appPalette(isDark).accent,
         onConfirm = {
             val days = hrDaysInput.replace(Regex("[^0-9.]"), "").toDoubleOrNull() ?: 0.0
             onDismiss()
@@ -275,14 +268,7 @@ fun SetHrDialog(
                     selectedDay = hrDaysInput,
                 ) { hrDaysInput = it }
             },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF),
-                unfocusedBorderColor = if (isDark) Color(0xFF455A64) else Color(0xFFB0BEC5),
-                focusedLabelColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF),
-                unfocusedLabelColor = if (isDark) Color(0xFF90CAF9) else Color(0xFF636E72),
-                focusedTextColor = if (isDark) Color.White else Color(0xFF2D3436),
-                unfocusedTextColor = if (isDark) Color.White else Color(0xFF2D3436),
-            ),
+            colors = outlinedFieldColors(appPalette(isDark)),
         )
     }
 }
@@ -317,7 +303,7 @@ fun EditTrackersDialog(
         boxPositionInRoot = boxPositionInRoot,
         title = stringResource(R.string.dialog_edit_tracker_title),
         confirmButtonText = stringResource(R.string.btn_save),
-        confirmButtonColor = Color(0xFF1D88E3),
+        confirmButtonColor = appPalette(isDark).accent,
         isConfirmEnabled = isSaveEnabled,
         onConfirm = {
             val newUrls = trackerInput.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
@@ -342,14 +328,7 @@ fun EditTrackersDialog(
                 .heightIn(min = 120.dp),
             shape = RoundedCornerShape(12.dp),
             label = { Text("Tracker") },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF),
-                unfocusedBorderColor = if (isDark) Color(0xFF455A64) else Color(0xFFB0BEC5),
-                focusedLabelColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF),
-                unfocusedLabelColor = if (isDark) Color(0xFF90CAF9) else Color(0xFF636E72),
-                focusedTextColor = if (isDark) Color.White else Color(0xFF2D3436),
-                unfocusedTextColor = if (isDark) Color.White else Color(0xFF2D3436),
-            ),
+            colors = outlinedFieldColors(appPalette(isDark)),
         )
     }
 }
@@ -366,8 +345,8 @@ fun AppUpdateDialog(
 ) {
     val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
-    val primaryTextColor = if (isDark) Color.White else Color(0xFF2D3436)
-    val accentColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF)
+    val primaryTextColor = appPalette(isDark).textPrimary
+    val accentColor = appPalette(isDark).accent
 
     LiquidGlassDialog(
         onDismissRequest = onDismiss,
@@ -384,7 +363,7 @@ fun AppUpdateDialog(
             Button(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(100.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = if (isDark) Color(0xFF131B24) else Color(0xFFF0F2F5)),
+                colors = ButtonDefaults.buttonColors(containerColor = appPalette(isDark).chip),
                 modifier = Modifier.height(36.dp),
             ) {
                 Text(
@@ -413,8 +392,8 @@ fun AppUpdateDialog(
                     .fillMaxWidth()
                     .heightIn(min = 80.dp, max = 180.dp),
                 shape = RoundedCornerShape(12.dp),
-                color = if (isDark) Color(0x33131B24) else Color(0x33F0F2F5),
-                border = BorderStroke(1.dp, if (isDark) Color(0x22FFFFFF) else Color(0x33000000)),
+                color = appPalette(isDark).trackInactive,
+                border = BorderStroke(1.dp, appPalette(isDark).border),
             ) {
                 Box(
                     modifier = Modifier

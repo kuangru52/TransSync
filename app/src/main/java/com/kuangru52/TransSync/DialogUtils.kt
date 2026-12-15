@@ -27,12 +27,12 @@ object DialogUtils {
     ) {
         val active = ServerManager.getActiveServer(context)
         if (active == null) {
-            Toast.makeText(context, "请先选择服务器", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.msg_select_server_first), Toast.LENGTH_SHORT).show()
             return
         }
         val (url, effectiveUser, effectivePass) = getEffectiveCredentials(context, rpcUrl, user, pass)
         if (url.isBlank()) {
-            Toast.makeText(context, "服务器地址为空", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.msg_server_url_empty), Toast.LENGTH_SHORT).show()
             return
         }
         val server = active.copy(rpcUrl = url)
@@ -102,12 +102,12 @@ object DialogUtils {
     ) {
         val activeServer = ServerManager.getActiveServer(context)
         if (activeServer == null) {
-            Toast.makeText(context, "请先选择服务器", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.msg_select_server_first), Toast.LENGTH_SHORT).show()
             return
         }
         val (effUrl, effUser, effPass) = getEffectiveCredentials(context, rpcUrl, user, pass)
         if (effUrl.isBlank()) {
-            Toast.makeText(context, "服务器地址为空", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.msg_server_url_empty), Toast.LENGTH_SHORT).show()
             return
         }
         if (downloadDir.isNotBlank()) DownloadDirManager.saveDirToHistory(context, downloadDir)

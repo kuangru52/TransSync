@@ -110,6 +110,12 @@ fun TorrentListScreen(
     val refreshError by viewModel.refreshError.observeAsState(initial = null)
     val isTrackerBlurEnabled by viewModel.isTrackerBlurEnabled.observeAsState(initial = false)
     val revealedTrackerNames by viewModel.revealedTrackerNames.observeAsState(emptySet())
+
+    // 把"哪些 tracker 已显形"包成稳定引用的查询函数下发：集合变化时只有对应的小胶囊重组，
+    // 不会因为一个新的 Set 实例就让所有可见卡片全部重组。
+    val revealState = remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(revealedTrackerNames) { revealState.value = revealedTrackerNames }
+    val isTrackerRevealed: (String) -> Boolean = remember { { name -> revealState.value.contains(name) } }
     val totalSize by viewModel.totalSize.observeAsState(0L)
     val altSpeedEnabled by viewModel.altSpeedEnabled.observeAsState(initial = false)
 
@@ -127,18 +133,13 @@ fun TorrentListScreen(
 
     val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
+    val palette = appPalette(isDark)
 
     var updateInfoState by remember { mutableStateOf<UpdateInfo?>(null) }
     var showUpdateDialogState by remember { mutableStateOf(false) }
 
-    // 开发者模式 FAB 按钮动态调参控制
-    var showFabTuningInspector by remember { mutableStateOf(false) }
-    var fabRefractionDp by remember(isDark) { mutableFloatStateOf(SettingsManager.getFabRefraction(context)) }
-    var fabRefractionHeightDp by remember(isDark) { mutableFloatStateOf(SettingsManager.getFabHeight(context)) }
-    var fabBlurRadiusDp by remember(isDark) { mutableFloatStateOf(SettingsManager.getFabBlur(context)) }
-    var fabSaturationBoost by remember(isDark) { mutableFloatStateOf(SettingsManager.getFabSaturation(context)) }
-    var fabContrast by remember(isDark) { mutableFloatStateOf(SettingsManager.getFabContrast(context)) }
-    var fabWhitePoint by remember(isDark) { mutableFloatStateOf(SettingsManager.getFabWhitePoint(context)) }
+    // FAB 玻璃参数：运行期固定取出厂值，不再提供调参入口
+    val fabGlass = remember(isDark) { SettingsManager.getGlass(context, GlassTarget.Fab) }
 
     LaunchedEffect(refreshError) {
         refreshError?.takeIf { it.isNotBlank() }?.let { message ->
@@ -166,27 +167,17 @@ fun TorrentListScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    val dialogSessionKey = remember(
-        showAddTorrentDialogState,
-        renameTorrentTarget,
-        deleteIdsTarget,
-        setLocationTargetIds,
-        setHrTargetIds,
-        showUpdateDialogState,
-    ) {
-        java.util.UUID.randomUUID().toString()
-    }
-
     val isInspection = LocalInspectionMode.current
     val graphicsContext = LocalGraphicsContext.current
-    val backdropLayer = remember(dialogSessionKey, isInspection) {
+    // 一个页面只建一次离屏图层：弹窗开关不需要重建（内容每次重绘都会重新录制）
+    val backdropLayer = remember(isInspection) {
         if (!isInspection) {
             try {
                 graphicsContext.createGraphicsLayer()
             } catch (_: Exception) { null }
         } else null
     }
-    DisposableEffect(dialogSessionKey, isInspection) {
+    DisposableEffect(isInspection) {
         onDispose {
             if (backdropLayer != null) {
                 try {
@@ -227,11 +218,9 @@ fun TorrentListScreen(
     LaunchedEffect(isDrawerOpen) {
         drawerOffsetAnim.animateTo(
             targetValue = if (isDrawerOpen) drawerWidthPx else 0f,
-            animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+            animationSpec = AppMotion.slide
         )
     }
-
-    val currentOffset = drawerOffsetAnim.value
 
     BackHandler(enabled = isDrawerOpen && selectedIds.isEmpty()) {
         isDrawerOpen = false
@@ -341,7 +330,7 @@ fun TorrentListScreen(
                                 scope.launch {
                                     drawerOffsetAnim.animateTo(
                                         targetValue = if (shouldOpen) drawerWidthPx else 0f,
-                                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+                                        animationSpec = AppMotion.slide
                                     )
                                 }
                             },
@@ -352,7 +341,7 @@ fun TorrentListScreen(
                                 scope.launch {
                                     drawerOffsetAnim.animateTo(
                                         targetValue = if (shouldOpen) drawerWidthPx else 0f,
-                                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+                                        animationSpec = AppMotion.slide
                                     )
                                 }
                             }
@@ -416,8 +405,6 @@ fun TorrentListScreen(
                             currentFilter = currentFilter,
                             rpcUrl = rpcUrl,
                             backdropLayer = backdropLayer,
-                            wallpaperLayer = wallpaperLayer,
-                            boxPositionInRoot = boxPositionInRoot,
                             onSelectFilter = { selectedFilter ->
                                 currentFilter = selectedFilter
                                 viewModel.setFilter(selectedFilter)
@@ -440,15 +427,17 @@ fun TorrentListScreen(
                         TorrentListContent(
                             torrents = torrents,
                             isLoading = isLoading,
+                            errorMessage = refreshError,
                             listState = listState,
                             selectedIds = selectedIds,
                             isTrackerBlurEnabled = isTrackerBlurEnabled,
-                            revealedTrackerNames = revealedTrackerNames,
+                            isTrackerRevealed = isTrackerRevealed,
                             isDark = isDark,
                             viewModel = viewModel,
                             rpcUrl = rpcUrl,
                             user = user,
                             pass = pass,
+                            onRetry = { viewModel.refreshTorrents(rpcUrl, user, pass) },
                             onTorrentClick = { torrent ->
                                 rightPaneTarget = RightPaneTarget.Detail(torrent.id, torrent.name, torrent.hash)
                             },
@@ -465,7 +454,7 @@ fun TorrentListScreen(
                         .fillMaxHeight()
                         .wrapContentWidth(align = Alignment.Start, unbounded = true)
                         .graphicsLayer {
-                            translationX = currentOffset - drawerWidthPx
+                            translationX = drawerOffsetAnim.value - drawerWidthPx
                         }
                 ) {
                     Box(
@@ -478,8 +467,6 @@ fun TorrentListScreen(
                             currentFilter = currentFilter,
                             rpcUrl = rpcUrl,
                             backdropLayer = backdropLayer,
-                            wallpaperLayer = wallpaperLayer,
-                            boxPositionInRoot = boxPositionInRoot,
                             onSelectFilter = { selectedFilter ->
                                 currentFilter = selectedFilter
                                 viewModel.setFilter(selectedFilter)
@@ -504,15 +491,17 @@ fun TorrentListScreen(
                         TorrentListContent(
                             torrents = torrents,
                             isLoading = isLoading,
+                            errorMessage = refreshError,
                             listState = listState,
                             selectedIds = selectedIds,
                             isTrackerBlurEnabled = isTrackerBlurEnabled,
-                            revealedTrackerNames = revealedTrackerNames,
+                            isTrackerRevealed = isTrackerRevealed,
                             isDark = isDark,
                             viewModel = viewModel,
                             rpcUrl = rpcUrl,
                             user = user,
                             pass = pass,
+                            onRetry = { viewModel.refreshTorrents(rpcUrl, user, pass) },
                             onTorrentClick = { torrent ->
                                 onTorrentClick(torrent)
                             },
@@ -526,7 +515,8 @@ fun TorrentListScreen(
         }
 
         // 3. 右侧主页面悬浮控制层 (平板双栏模式精准内边距偏移至右侧主列表区域)
-        val drawerSlideRatio = (currentOffset / drawerWidthPx).coerceIn(0f, 1f)
+        // 抽屉进度只在绘制阶段读取（graphicsLayer / 旋转角），避免拖动时顶栏每帧重组
+        val drawerSlideRatio: () -> Float = { (drawerOffsetAnim.value / drawerWidthPx).coerceIn(0f, 1f) }
         val showMainFloatingControls = (!isLandscape) || (rightPaneTarget == RightPaneTarget.List)
 
         if (showMainFloatingControls) {
@@ -535,7 +525,7 @@ fun TorrentListScreen(
                     .fillMaxSize()
                     .then(
                         if (!isLandscape) {
-                            Modifier.graphicsLayer { translationX = currentOffset }
+                            Modifier.graphicsLayer { translationX = drawerOffsetAnim.value }
                         } else {
                             Modifier.padding(start = 280.dp)
                         }
@@ -619,21 +609,16 @@ fun TorrentListScreen(
                 ) {
                     LiquidGlassFab(
                         onClick = {
+                            // 手动打开时先清掉外部深链残留，避免把上一次添加过的地址预填回来
+                            initialUrlForAdd = null
+                            initialFileUriForAdd = null
                             onAddClick()
-                            showAddTorrentDialogState = !showAddTorrentDialogState
-                        },
-                        onLongClick = {
-                            showFabTuningInspector = true
+                            showAddTorrentDialogState = true
                         },
                         showAddDialog = showAddTorrentDialogState,
                         backdropLayer = backdropLayer,
                         boxPositionInRoot = boxPositionInRoot,
-                        refractionDp = fabRefractionDp,
-                        refractionHeightDp = fabRefractionHeightDp,
-                        blurRadiusDp = fabBlurRadiusDp,
-                        saturationBoost = fabSaturationBoost,
-                        contrast = fabContrast,
-                        whitePoint = fabWhitePoint,
+                        glass = fabGlass,
                         isDark = isDark
                     )
                 }
@@ -654,12 +639,12 @@ fun TorrentListScreen(
         }
 
         // 3. 手机端侧边栏滑出时主页面区域的透明点击/滑动拦截层 (盖住右侧主列表区域，点击或向左滑动均平滑收起侧边栏)
-        if (!isLandscape && currentOffset > 0f) {
-            val currentOffsetDp = with(LocalDensity.current) { currentOffset.toDp() }
+        // 只在抽屉真正展开后出现：避免拖动过程中跟着位移逐帧重组这一层
+        if (!isLandscape && isDrawerOpen) {
             Row(
                 modifier = Modifier.fillMaxSize()
             ) {
-                Spacer(modifier = Modifier.width(currentOffsetDp))
+                Spacer(modifier = Modifier.width(drawerWidthDp))
 
                 Box(
                     modifier = Modifier
@@ -681,7 +666,7 @@ fun TorrentListScreen(
                                     scope.launch {
                                         drawerOffsetAnim.animateTo(
                                             targetValue = if (shouldOpen) drawerWidthPx else 0f,
-                                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+                                            animationSpec = AppMotion.slide
                                         )
                                     }
                                 }
@@ -744,7 +729,7 @@ fun TorrentListScreen(
                 backdropLayer = backdropLayer,
                 title = stringResource(R.string.dialog_delete_title),
                 confirmButtonText = stringResource(R.string.btn_confirm),
-                confirmButtonColor = Color(0xFFFF5252),
+                confirmButtonColor = palette.statusError,
                 onConfirm = {
                     deleteIdsTarget = null
                     val hashesToDelete = torrents.filter { idsToDelete.contains(it.id) }.map { it.hash }
@@ -771,14 +756,14 @@ fun TorrentListScreen(
                             checked = deleteLocalData,
                             onCheckedChange = { deleteLocalData = it },
                             colors = CheckboxDefaults.colors(
-                                checkedColor = Color(0xFFFF5252)
+                                checkedColor = palette.statusError
                             )
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = stringResource(R.string.cb_delete_data),
                             fontSize = 13.sp,
-                            color = if (isDark) Color(0xFF9EABB8) else Color(0xFF636E72)
+                            color = palette.textSecondary
                         )
                     }
                 }
@@ -786,7 +771,7 @@ fun TorrentListScreen(
                 Text(
                     text = stringResource(R.string.delete_confirm_msg, idsToDelete.size),
                     fontSize = 15.5.sp,
-                    color = if (isDark) Color.White else Color(0xFF2D3436)
+                    color = palette.textPrimary
                 )
             }
         }
@@ -834,27 +819,33 @@ fun TorrentListScreen(
 
         if (showAddTorrentDialogState) {
             var torrentUrlInput by remember { mutableStateOf(initialUrlForAdd ?: "") }
-            var downloadDirInput by remember { mutableStateOf(torrents.firstOrNull()?.downloadDir ?: "/downloads") }
+            // 默认目录优先用服务器自己上报的默认目录，其次用现有种子的目录；
+            // 都没有就留空（由服务端决定），不要硬编码一个服务器上通常不存在的路径。
+            var downloadDirInput by remember {
+                mutableStateOf(
+                    DownloadDirManager.getDefaultDir(context)
+                        ?: torrents.firstOrNull()?.downloadDir
+                        ?: "",
+                )
+            }
             var hrDaysInput by remember { mutableStateOf("") }
             var freeSpaceText by remember { mutableStateOf("") }
 
-            val haptic = LocalHapticFeedback.current
-            val isDeveloperMode = remember(showAddTorrentDialogState) { SettingsManager.isDeveloperMode(context) }
-            var dialogRefractionDp by remember(showAddTorrentDialogState) { mutableFloatStateOf(SettingsManager.getDialogRefraction(context, isDark)) }
-            var dialogRefractionHeightDp by remember(showAddTorrentDialogState) { mutableFloatStateOf(SettingsManager.getDialogHeight(context, isDark)) }
-            var dialogBlurRadiusDp by remember(showAddTorrentDialogState) { mutableFloatStateOf(SettingsManager.getDialogBlur(context, isDark)) }
-            var dialogSaturationBoost by remember(showAddTorrentDialogState) { mutableFloatStateOf(SettingsManager.getDialogSaturation(context, isDark)) }
-            var dialogContrast by remember(showAddTorrentDialogState) { mutableFloatStateOf(SettingsManager.getDialogContrast(context, isDark)) }
-            var dialogWhitePoint by remember(showAddTorrentDialogState) { mutableFloatStateOf(SettingsManager.getDialogWhitePoint(context, isDark)) }
-            var showDialogTuningInspector by remember { mutableStateOf(false) }
+            // 添加弹窗的玻璃参数：运行期固定取出厂值
+            val dialogGlass = remember(showAddTorrentDialogState, isDark) {
+                SettingsManager.getGlass(context, GlassTarget.Dialog, isDark)
+            }
 
             val allDirs = remember(ServerManager.serversVersion, torrents) { DownloadDirManager.getAllDirs(context, torrents) }
 
             LaunchedEffect(downloadDirInput, rpcUrl, user, pass) {
                 val path = downloadDirInput.trim()
                 val activeServer = ServerManager.getActiveServer(context)
-                if (path.isBlank() || rpcUrl.isBlank() || activeServer == null ||
-                    activeServer.clientType != ServerConfig.CLIENT_TRANSMISSION) {
+                val isTransmission = activeServer?.clientType == ServerConfig.CLIENT_TRANSMISSION
+                val isQbittorrent = activeServer?.clientType == ServerConfig.CLIENT_QBITTORRENT
+                // qBittorrent 的可用空间与目录无关，Transmission 必须知道具体路径才能查。
+                if (rpcUrl.isBlank() || ((!isTransmission) && (!isQbittorrent)) ||
+                    (isTransmission && path.isBlank())) {
                     freeSpaceText = ""
                 } else {
                     freeSpaceText = ""
@@ -866,7 +857,8 @@ fun TorrentListScreen(
                             object : DiskSpaceRepository.Callback {
                                 override fun onResult(sizeBytes: Long?) {
                                     if (continuation.isActive) {
-                                        freeSpaceText = sizeBytes?.let {
+                                        // 目录不存在时服务器可能回 0，这里不展示，避免误导
+                                        freeSpaceText = sizeBytes?.takeIf { it > 0L }?.let {
                                             context.getString(R.string.free_space_label, FormatUtils.formatSize(it))
                                         }.orEmpty()
                                         continuation.resume(Unit)
@@ -887,128 +879,34 @@ fun TorrentListScreen(
                 },
                 backdropLayer = backdropLayer,
                 boxPositionInRoot = boxPositionInRoot,
-                refractionDp = dialogRefractionDp,
-                refractionHeightDp = dialogRefractionHeightDp,
-                blurRadiusDp = dialogBlurRadiusDp,
-                saturationBoost = dialogSaturationBoost,
-                contrast = dialogContrast,
-                whitePoint = dialogWhitePoint,
+                refractionDp = dialogGlass.refraction,
+                refractionHeightDp = dialogGlass.refractionHeight,
+                blurRadiusDp = dialogGlass.blurRadius,
+                saturationBoost = dialogGlass.saturationBoost,
+                contrast = dialogGlass.contrast,
+                whitePoint = dialogGlass.whitePoint,
                 bottomLeftContent = {
                     if (freeSpaceText.isNotEmpty()) {
                         Text(
                             text = freeSpaceText,
                             fontSize = 13.5.sp,
-                            color = if (isDark) Color(0xFF9EABB8) else Color(0xFF636E72)
+                            color = palette.textSecondary
                         )
                     }
                 },
                 titleContent = {
                     val activeServer = remember(ServerManager.serversVersion) { ServerManager.getActiveServer(context) }
-                    val accentColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF)
-                    val avatarUri = activeServer?.avatarUri ?: ""
-                    val alias = activeServer?.alias ?: "Transmission"
-                    val initialChar = alias.trim().take(1).ifEmpty { "S" }
-                    val serverUrlLower = activeServer?.rpcUrl?.trim()?.lowercase() ?: ""
-
-                    var isSelfSigned by remember(serverUrlLower) { mutableStateOf(false) }
-
-                    LaunchedEffect(serverUrlLower) {
-                        if (serverUrlLower.startsWith("https://")) {
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                isSelfSigned = SslCheckUtils.isSelfSignedSsl(serverUrlLower)
-                            }
-                        }
-                    }
-
-                    val badgeColor = when {
-                        serverUrlLower.startsWith("http://") -> Color(0xFFFF5252)
-                        serverUrlLower.startsWith("https://") && isSelfSigned -> Color(0xFFFFC107)
-                        else -> null
-                    }
-
-                    val avatarBitmap = remember(avatarUri) {
-                        if (avatarUri.isNotBlank()) {
-                            try {
-                                val file = java.io.File(avatarUri)
-                                if (file.exists()) {
-                                    android.graphics.BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
-                                } else null
-                            } catch (_: Exception) { null }
-                        } else null
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .then(
-                                if (isDeveloperMode) {
-                                    Modifier.pointerInput(Unit) {
-                                        detectVerticalDragGestures { change, dragAmount ->
-                                            if (dragAmount < -12f) {
-                                                change.consume()
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                showDialogTuningInspector = true
-                                            }
-                                        }
-                                    }
-                                } else Modifier
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = accentColor,
-                            border = BorderStroke(1.5.dp, Color.White),
-                            shadowElevation = 4.dp,
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (avatarBitmap != null) {
-                                    Image(
-                                        bitmap = avatarBitmap,
-                                        contentDescription = alias,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(CircleShape)
-                                    )
-                                } else {
-                                    Text(
-                                        text = initialChar,
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                        }
-
-                        if (badgeColor != null) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 2.dp, y = (-2).dp)
-                                    .size(16.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isDark) Color(0xFF1F2A38) else Color.White)
-                                    .padding(1.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_exclamation_circle),
-                                    contentDescription = "连接安全提示",
-                                    tint = badgeColor,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        }
-                    }
+                    ServerAvatar(
+                        alias = activeServer?.alias ?: "Transmission",
+                        rpcUrl = activeServer?.rpcUrl ?: "",
+                        avatarUri = activeServer?.avatarUri ?: "",
+                        isActive = true,
+                        size = 42.dp,
+                        activeColor = palette.accent,
+                    )
                 },
                 confirmButtonText = stringResource(R.string.btn_confirm),
-                confirmButtonColor = Color(0xFF1D88E3),
+                confirmButtonColor = palette.accent,
                 onConfirm = {
                     val url = torrentUrlInput.trim()
                     val dir = downloadDirInput.trim()
@@ -1018,6 +916,9 @@ fun TorrentListScreen(
                     showAddTorrentDialogState = false
                     initialUrlForAdd = null
                     initialFileUriForAdd = null
+                    // 同步把宿主 Activity 的外部状态一起清掉，否则它仍停留在 true，
+                    // 下次重建/重新触发时会带着旧地址再弹一次。
+                    onCloseExternalAddTorrentDialog?.invoke()
 
                     DialogUtils.performAddTorrent(
                         context = context,
@@ -1052,18 +953,11 @@ fun TorrentListScreen(
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_file_open),
                                 contentDescription = "打开本地种子文件",
-                                tint = Color(0xFF1D88E3)
+                                tint = palette.accent
                             )
                         }
                     },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF),
-                        unfocusedBorderColor = if (isDark) Color(0xFF455A64) else Color(0xFFB0BEC5),
-                        focusedLabelColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF),
-                        unfocusedLabelColor = if (isDark) Color(0xFF90CAF9) else Color(0xFF636E72),
-                        focusedTextColor = if (isDark) Color.White else Color(0xFF2D3436),
-                        unfocusedTextColor = if (isDark) Color.White else Color(0xFF2D3436)
-                    )
+                    colors = outlinedFieldColors(palette)
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -1091,123 +985,12 @@ fun TorrentListScreen(
                             onDaySelected = { hrDaysInput = it }
                         )
                     },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF),
-                        unfocusedBorderColor = if (isDark) Color(0xFF455A64) else Color(0xFFB0BEC5),
-                        focusedLabelColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF),
-                        unfocusedLabelColor = if (isDark) Color(0xFF90CAF9) else Color(0xFF636E72),
-                        focusedTextColor = if (isDark) Color.White else Color(0xFF2D3436),
-                        unfocusedTextColor = if (isDark) Color.White else Color(0xFF2D3436)
-                    )
+                    colors = outlinedFieldColors(palette)
                 )
             }
 
-            if (showDialogTuningInspector && isDeveloperMode) {
-                LiquidGlassTuningInspector(
-                    refractionDp = dialogRefractionDp,
-                    refractionHeightDp = dialogRefractionHeightDp,
-                    blurRadiusDp = dialogBlurRadiusDp,
-                    saturationBoost = dialogSaturationBoost,
-                    contrast = dialogContrast,
-                    whitePoint = dialogWhitePoint,
-                    onRefractionChange = { dialogRefractionDp = it },
-                    onRefractionHeightChange = { dialogRefractionHeightDp = it },
-                    onBlurRadiusChange = { dialogBlurRadiusDp = it },
-                    onSaturationBoostChange = { dialogSaturationBoost = it },
-                    onContrastChange = { dialogContrast = it },
-                    onWhitePointChange = { dialogWhitePoint = it },
-                    onReset = {
-                        val defRefraction = -60f
-                        val defHeight = if (isDark) 12f else 4f
-                        val defBlur = 32f
-                        val defSaturation = 1.50f
-                        val defContrast = 0.0f
-                        val defWhitePoint = if (isDark) 0.10f else 0.15f
-
-                        dialogRefractionDp = defRefraction
-                        dialogRefractionHeightDp = defHeight
-                        dialogBlurRadiusDp = defBlur
-                        dialogSaturationBoost = defSaturation
-                        dialogContrast = defContrast
-                        dialogWhitePoint = defWhitePoint
-
-                        SettingsManager.setDialogRefraction(context, defRefraction)
-                        SettingsManager.setDialogHeight(context, defHeight)
-                        SettingsManager.setDialogBlur(context, defBlur)
-                        SettingsManager.setDialogSaturation(context, defSaturation)
-                        SettingsManager.setDialogContrast(context, defContrast)
-                        SettingsManager.setDialogWhitePoint(context, defWhitePoint)
-                    },
-                    onSave = {
-                        SettingsManager.setDialogRefraction(context, dialogRefractionDp)
-                        SettingsManager.setDialogHeight(context, dialogRefractionHeightDp)
-                        SettingsManager.setDialogBlur(context, dialogBlurRadiusDp)
-                        SettingsManager.setDialogSaturation(context, dialogSaturationBoost)
-                        SettingsManager.setDialogContrast(context, dialogContrast)
-                        SettingsManager.setDialogWhitePoint(context, dialogWhitePoint)
-                        Toast.makeText(context, "弹窗玻璃参数保存成功", Toast.LENGTH_SHORT).show()
-                        showDialogTuningInspector = false
-                    },
-                    onDismiss = { showDialogTuningInspector = false },
-                )
-            }
-
-            if (showFabTuningInspector) {
-                LiquidGlassTuningInspector(
-                    refractionDp = fabRefractionDp,
-                    refractionHeightDp = fabRefractionHeightDp,
-                    blurRadiusDp = fabBlurRadiusDp,
-                    saturationBoost = fabSaturationBoost,
-                    contrast = fabContrast,
-                    whitePoint = fabWhitePoint,
-                    refractionRange = 0f..40f,
-                    refractionHeightRange = 1f..40f,
-                    blurRadiusRange = 0f..30f,
-                    saturationBoostRange = 0.5f..2.5f,
-                    contrastRange = -0.5f..0.5f,
-                    whitePointRange = -0.2f..0.5f,
-                    onRefractionChange = { fabRefractionDp = it },
-                    onRefractionHeightChange = { fabRefractionHeightDp = it },
-                    onBlurRadiusChange = { fabBlurRadiusDp = it },
-                    onSaturationBoostChange = { fabSaturationBoost = it },
-                    onContrastChange = { fabContrast = it },
-                    onWhitePointChange = { fabWhitePoint = it },
-                    onReset = {
-                        val defRefraction = 40f
-                        val defHeight = 37f
-                        val defBlur = 10f
-                        val defSaturation = 1.40f
-                        val defContrast = 0.12f
-                        val defWhitePoint = 0.08f
-
-                        fabRefractionDp = defRefraction
-                        fabRefractionHeightDp = defHeight
-                        fabBlurRadiusDp = defBlur
-                        fabSaturationBoost = defSaturation
-                        fabContrast = defContrast
-                        fabWhitePoint = defWhitePoint
-
-                        SettingsManager.setFabRefraction(context, defRefraction)
-                        SettingsManager.setFabHeight(context, defHeight)
-                        SettingsManager.setFabBlur(context, defBlur)
-                        SettingsManager.setFabSaturation(context, defSaturation)
-                        SettingsManager.setFabContrast(context, defContrast)
-                        SettingsManager.setFabWhitePoint(context, defWhitePoint)
-                    },
-                    onSave = {
-                        SettingsManager.setFabRefraction(context, fabRefractionDp)
-                        SettingsManager.setFabHeight(context, fabRefractionHeightDp)
-                        SettingsManager.setFabBlur(context, fabBlurRadiusDp)
-                        SettingsManager.setFabSaturation(context, fabSaturationBoost)
-                        SettingsManager.setFabContrast(context, fabContrast)
-                        SettingsManager.setFabWhitePoint(context, fabWhitePoint)
-                        Toast.makeText(context, "FAB 玻璃参数保存成功", Toast.LENGTH_SHORT).show()
-                        showFabTuningInspector = false
-                    },
-                    onDismiss = { showFabTuningInspector = false }
-                )
-            }
         }
+
     }
 
 /**
@@ -1218,38 +1001,22 @@ fun TorrentListScreen(
 @Composable
 private fun LiquidGlassFab(
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
     showAddDialog: Boolean,
     backdropLayer: GraphicsLayer?,
     boxPositionInRoot: Offset,
-    refractionDp: Float,
-    refractionHeightDp: Float,
-    blurRadiusDp: Float,
-    saturationBoost: Float,
-    contrast: Float,
-    whitePoint: Float,
+    glass: GlassParams,
     isDark: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val density = LocalDensity.current
     val mainView = LocalView.current
-    val haptic = LocalHapticFeedback.current
+    val palette = appPalette(isDark)
     var fabPositionInRoot by remember { mutableStateOf(Offset.Zero) }
-    val isDeveloperMode = remember(showAddDialog) { SettingsManager.isDeveloperMode(mainView.context) }
 
     val fabRotation by animateFloatAsState(
         targetValue = if (showAddDialog) 135f else 0f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
         label = "fabRotation"
     )
-
-    val cachedShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            try {
-                android.graphics.RuntimeShader(LIQUID_GLASS_AGSL)
-            } catch (_: Exception) { null }
-        } else null
-    }
 
     Surface(
         modifier = modifier
@@ -1263,18 +1030,10 @@ private fun LiquidGlassFab(
                     y = loc[1].toFloat() + offsetInWindow.y,
                 )
             }
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = {
-                    if (isDeveloperMode) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onLongClick()
-                    }
-                }
-            ),
+            .clickable(onClick = onClick),
         shape = CircleShape,
         color = Color.Transparent,
-        border = BorderStroke(1.dp, if (isDark) Color(0x44FFFFFF) else Color(0x66FFFFFF)),
+        border = BorderStroke(1.dp, if (isDark) Color(0x44FFFFFF) else Color(0x33FFFFFF)),
         shadowElevation = 0.dp
     ) {
         val localOffsetX = (fabPositionInRoot.x - boxPositionInRoot.x).coerceAtLeast(0f)
@@ -1289,43 +1048,16 @@ private fun LiquidGlassFab(
                 modifier = Modifier
                     .matchParentSize()
                     .clip(CircleShape)
-                    .graphicsLayer {
-                        clip = true
-                        shape = CircleShape
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            if ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) && (cachedShader != null)) {
-                                try {
-                                    cachedShader.setFloatUniform("size", size.width, size.height)
-                                    cachedShader.setFloatUniform("cornerRadius", size.width * 0.5f)
-                                    cachedShader.setFloatUniform("refraction", with(density) { refractionDp.dp.toPx() })
-                                    cachedShader.setFloatUniform("refractionHeight", with(density) { refractionHeightDp.dp.toPx() })
-                                    cachedShader.setFloatUniform("saturationBoost", saturationBoost)
-                                    cachedShader.setFloatUniform("contrast", contrast)
-                                    cachedShader.setFloatUniform("whitePoint", whitePoint)
-
-                                    val runtimeEffect = android.graphics.RenderEffect.createRuntimeShaderEffect(cachedShader, "content")
-                                    val blurPx = with(density) { blurRadiusDp.dp.toPx() }
-                                    val blurEffect = android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP)
-                                    renderEffect = android.graphics.RenderEffect.createChainEffect(runtimeEffect, blurEffect).asComposeRenderEffect()
-                                } catch (_: Exception) {
-                                    val blurPx = with(density) { blurRadiusDp.dp.toPx() }
-                                    renderEffect = android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP).asComposeRenderEffect()
-                                }
-                            } else {
-                                val blurPx = with(density) { blurRadiusDp.dp.toPx() }
-                                renderEffect = android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP).asComposeRenderEffect()
-                            }
-                        }
-                    }
-                    .drawWithContent {
-                        if (backdropLayer != null) {
-                            translate(left = -localOffsetX, top = -localOffsetY) {
-                                drawLayer(backdropLayer)
-                            }
-                        }
-                        // 通透半透明蓝色水晶滤镜
-                        drawRect(color = if (isDark) Color(0x661060B3) else Color(0x660090FF))
-                    }
+                    .liquidGlass(
+                        params = glass,
+                        shape = CircleShape,
+                        cornerRadius = 999.dp,
+                        backdropLayer = backdropLayer,
+                        backdropOffset = { Offset(localOffsetX, localOffsetY) },
+                        // 通透的靛蓝晶面滤镜
+                        tint = palette.accent.copy(alpha = if (isDark) 0.42f else 0.38f),
+                        whiteOverlay = false,
+                    )
             )
 
             // 2. 顶层 100% 绝对清晰的白色 "+" 图标
@@ -1348,38 +1080,69 @@ private fun LiquidGlassFab(
 private fun TorrentListContent(
     torrents: List<Torrent>,
     isLoading: Boolean,
+    errorMessage: String?,
     listState: androidx.compose.foundation.lazy.LazyListState,
     selectedIds: Set<Int>,
     isTrackerBlurEnabled: Boolean,
-    revealedTrackerNames: Set<String>,
+    isTrackerRevealed: (String) -> Boolean,
     isDark: Boolean,
     viewModel: TorrentListViewModel,
     rpcUrl: String,
     user: String,
     pass: String,
+    onRetry: () -> Unit,
     onTorrentClick: (Torrent) -> Unit,
     onToggleSelection: (Int) -> Unit,
 ) {
     if (torrents.isEmpty() && !isLoading) {
+        val palette = appPalette(isDark)
+        // 三种"空"要能区分：真的没有任务 / 当前筛选没匹配到 / 请求失败
+        val isFiltered = viewModel.currentFilterForUi != "All" || viewModel.currentSearchQuery.isNotBlank()
+        val (title, hint) = when {
+            errorMessage != null -> stringResource(R.string.list_empty_error_title) to stringResource(R.string.list_empty_error_hint)
+            isFiltered -> stringResource(R.string.list_empty_filtered_title) to stringResource(R.string.list_empty_filtered_hint)
+            else -> stringResource(R.string.list_empty_title) to stringResource(R.string.list_empty_hint)
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
+                .statusBarsPadding()
+                .padding(horizontal = 32.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = "暂无种子任务",
-                color = if (isDark) Color(0xFF9EABB8) else Color(0xFF636E72),
-                fontSize = 16.sp
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    painter = painterResource(if (errorMessage != null) R.drawable.ic_exclamation_circle else R.drawable.ic_inbox),
+                    contentDescription = null,
+                    tint = palette.textTertiary,
+                    modifier = Modifier.size(56.dp),
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = title,
+                    color = palette.textPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = hint,
+                    color = palette.textSecondary,
+                    fontSize = 13.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                if (errorMessage != null) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+                }
+            }
         }
     } else {
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .graphicsLayer(),
+                .statusBarsPadding(),
             contentPadding = PaddingValues(
                 start = 0.dp,
                 end = 0.dp,
@@ -1397,7 +1160,8 @@ private fun TorrentListContent(
                     torrent = torrent,
                     isSelected = isSelected,
                     isTrackerBlurEnabled = isTrackerBlurEnabled,
-                    revealedTrackerNames = revealedTrackerNames,
+                    isTrackerRevealed = isTrackerRevealed,
+                    isSelectionMode = selectedIds.isNotEmpty(),
                     onClick = {
                         if (selectedIds.isNotEmpty()) {
                             onToggleSelection(torrent.id)
@@ -1410,7 +1174,8 @@ private fun TorrentListContent(
                     },
                     onToggleStatus = {
                         viewModel.toggleTorrentStatus(rpcUrl, user, pass, torrent)
-                    }
+                    },
+                    modifier = Modifier.animateItem(),
                 )
             }
         }
@@ -1427,6 +1192,7 @@ fun QuickHrSlidingSelector(
 ) {
     val days = listOf("0", "3", "5")
     val isDark = isSystemInDarkTheme()
+    val palette = appPalette(isDark)
     var containerWidthPx by remember { mutableFloatStateOf(0f) }
 
     Row(
@@ -1471,7 +1237,7 @@ fun QuickHrSlidingSelector(
                 style = TextStyle(
                     fontSize = 15.sp,
                     fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
-                    color = if (isSelected) (if (isDark) Color(0xFF00B0FF) else Color(0xFF1D88E3)) else (if (isDark) Color(0xFF788896) else Color(0xFF90A4AE))
+                    color = if (isSelected) palette.accent else palette.textTertiary
                 ),
                 modifier = Modifier
                     .graphicsLayer {
@@ -1485,207 +1251,117 @@ fun QuickHrSlidingSelector(
 }
 
 /**
- * 判断种子是否已完成 H&R 考核要求（用于删除种子弹窗中智能预设 "同时删除数据" 勾选状态）
+ * 删除弹窗里"同时删除数据"的默认勾选依据：只在 H&R 已经尘埃落定时才默认勾上。
+ * 判定统一走 [TorrentCompletionRules]，和卡片上的 H&R 胶囊用同一套算法。
  */
-private fun isHrFinished(torrent: Torrent): Boolean {
-    val hrLabel = torrent.labels?.find { it.startsWith("HR:") } ?: return true
-    val hours = hrLabel.substringAfter("HR:").toDoubleOrNull() ?: 0.0
-    if (hours <= 0.0) return true
+private fun isHrFinished(torrent: Torrent): Boolean = TorrentCompletionRules.isHrSettled(torrent)
 
-    if (torrent.percentDone < 1.0) return false
+/** 预览样本：两个预览共用一份，避免各写一套导致深浅色预览对不上同一批数据。 */
+private val previewTorrents = listOf(
+    Torrent(
+        id = 1,
+        name = "Jumanji.The.Next.Level.2026.2160p.HQ.WEB-DL.mkv",
+        totalSize = 44238000000L,
+        percentDone = 0.605,
+        rateDownload = 1200000L,
+        rateUpload = 450000L,
+        status = 4,
+        displayProgress = 605,
+        displaySize = "26.7 GB / 44.2 GB",
+        displayDownloadSpeed = "1.2 MB/s ↓",
+        displayUploadSpeed = "450 KB/s ↑",
+        displayStats = "已上传 160.0 GB (分享率 6.04)",
+        trackerName = "Google",
+    ),
+    Torrent(
+        id = 2,
+        name = "Inception.2010.1080p.BluRay.x264.mkv",
+        totalSize = 15400000000L,
+        percentDone = 1.0,
+        rateDownload = 0L,
+        rateUpload = 850000L,
+        status = 6,
+        displayProgress = 1000,
+        displaySize = "14.3 GB",
+        displayDownloadSpeed = "0 B/s ↓",
+        displayUploadSpeed = "850 KB/s ↑",
+        displayStats = "已上传 45.2 GB (分享率 3.16)",
+        trackerName = "Google",
+    ),
+)
 
-    val doneDateMs = torrent.doneDate * 1000L
-    val currentTime = System.currentTimeMillis()
-    val totalRequiredMs = (hours * 3600 * 1000L).toLong()
-    val elapsedMs = currentTime - doneDateMs
-    val remainingMs = totalRequiredMs - elapsedMs
-    val bufferMs = 30 * 60 * 1000L
+/** 预览脚手架：深浅色只差底色与顶栏/底栏参数，布局本身完全一致。 */
+@Composable
+private fun TorrentListPreviewScaffold(
+    isDark: Boolean,
+    titleText: String,
+    sizeText: String,
+    altSpeedEnabled: Boolean,
+) {
+    MaterialTheme {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = if (isDark) Color(0xFF0E141D) else Color(0xFFF5F7FA),
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 60.dp, bottom = 80.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(previewTorrents) { torrent ->
+                        TorrentItemCard(
+                            torrent = torrent,
+                            isSelected = false,
+                            isTrackerBlurEnabled = false,
+                            onClick = {},
+                            onLongClick = {},
+                            onToggleStatus = {},
+                        )
+                    }
+                }
 
-    return remainingMs <= -bufferMs
+                FloatingTopControls(
+                    titleText = titleText,
+                    sizeText = sizeText,
+                    altSpeedEnabled = altSpeedEnabled,
+                    selectedCount = 0,
+                    onMenuClick = {},
+                    onTurtleClick = {},
+                    onCloseSelection = {},
+                    onSelectAll = {},
+                    onDeleteSelected = {},
+                    onStartSelected = {},
+                    onStopSelected = {},
+                    onRenameSelected = {},
+                    onSetLocationSelected = {},
+                    onSetHrSelected = {},
+                    onVerifySelected = {},
+                    onReannounceSelected = {},
+                    isDark = isDark,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+
+                LiquidBottomBarContent(
+                    dlSpeed = "1.2 MB/s",
+                    ulSpeed = "1.3 MB/s",
+                    onSearchQueryChange = {},
+                    onSearchToggle = {},
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+        }
+    }
 }
 
 @androidx.compose.ui.tooling.preview.Preview(name = "主列表页 - 浅色模式", showBackground = true)
 @Composable
 fun TorrentListScreen_Light_Preview() {
-    MaterialTheme {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = Color(0xFFF0F2F5),
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                val sampleTorrents = listOf(
-                    Torrent(
-                        id = 1,
-                        name = "Jumanji.The.Next.Level.2026.2160p.HQ.WEB-DL.mkv",
-                        totalSize = 44238000000L,
-                        percentDone = 0.605,
-                        rateDownload = 1200000L,
-                        rateUpload = 450000L,
-                        status = 4,
-                        displayProgress = 605,
-                        displaySize = "26.7 GB / 44.2 GB",
-                        displayDownloadSpeed = "1.2 MB/s ↓",
-                        displayUploadSpeed = "450 KB/s ↑",
-                        displayStats = "已上传 160.0 GB (分享率 6.04)",
-                        trackerName = "Google",
-                    ),
-                    Torrent(
-                        id = 2,
-                        name = "Inception.2010.1080p.BluRay.x264.mkv",
-                        totalSize = 15400000000L,
-                        percentDone = 1.0,
-                        rateDownload = 0L,
-                        rateUpload = 850000L,
-                        status = 6,
-                        displayProgress = 1000,
-                        displaySize = "14.3 GB",
-                        displayDownloadSpeed = "0 B/s ↓",
-                        displayUploadSpeed = "850 KB/s ↑",
-                        displayStats = "已上传 45.2 GB (分享率 3.16)",
-                        trackerName = "Google",
-                    ),
-                )
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 60.dp, bottom = 80.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    items(sampleTorrents) { torrent ->
-                        TorrentItemCard(
-                            torrent = torrent,
-                            isSelected = false,
-                            isTrackerBlurEnabled = false,
-                            revealedTrackerNames = emptySet(),
-                            onClick = {},
-                            onLongClick = {},
-                            onToggleStatus = {},
-                        )
-                    }
-                }
-
-                FloatingTopControls(
-                    titleText = "全部任务",
-                    sizeText = "58.5 GB",
-                    altSpeedEnabled = false,
-                    selectedCount = 0,
-                    onMenuClick = {},
-                    onTurtleClick = {},
-                    onCloseSelection = {},
-                    onSelectAll = {},
-                    onDeleteSelected = {},
-                    onStartSelected = {},
-                    onStopSelected = {},
-                    onRenameSelected = {},
-                    onSetLocationSelected = {},
-                    onSetHrSelected = {},
-                    onVerifySelected = {},
-                    onReannounceSelected = {},
-                    isDark = false,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-
-                LiquidBottomBarContent(
-                    dlSpeed = "1.2 MB/s",
-                    ulSpeed = "1.3 MB/s",
-                    onSearchQueryChange = {},
-                    onSearchToggle = {},
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-            }
-        }
-    }
+    TorrentListPreviewScaffold(isDark = false, titleText = "全部任务", sizeText = "58.5 GB", altSpeedEnabled = false)
 }
 
 @androidx.compose.ui.tooling.preview.Preview(name = "主列表页 - 深色模式", showBackground = true)
 @Composable
 fun TorrentListScreen_Dark_Preview() {
-    MaterialTheme {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = Color(0xFF161F29),
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                val sampleTorrents = listOf(
-                    Torrent(
-                        id = 1,
-                        name = "Jumanji.The.Next.Level.2026.2160p.HQ.WEB-DL.mkv",
-                        totalSize = 44238000000L,
-                        percentDone = 0.605,
-                        rateDownload = 1200000L,
-                        rateUpload = 450000L,
-                        status = 4,
-                        displayProgress = 605,
-                        displaySize = "26.7 GB / 44.2 GB",
-                        displayDownloadSpeed = "1.2 MB/s ↓",
-                        displayUploadSpeed = "450 KB/s ↑",
-                        displayStats = "已上传 160.0 GB (分享率 6.04)",
-                        trackerName = "Google",
-                    ),
-                    Torrent(
-                        id = 2,
-                        name = "Inception.2010.1080p.BluRay.x264.mkv",
-                        totalSize = 15400000000L,
-                        percentDone = 1.0,
-                        rateDownload = 0L,
-                        rateUpload = 850000L,
-                        status = 6,
-                        displayProgress = 1000,
-                        displaySize = "14.3 GB",
-                        displayDownloadSpeed = "0 B/s ↓",
-                        displayUploadSpeed = "850 KB/s ↑",
-                        displayStats = "已上传 45.2 GB (分享率 3.16)",
-                        trackerName = "Google",
-                    ),
-                )
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 60.dp, bottom = 80.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    items(sampleTorrents) { torrent ->
-                        TorrentItemCard(
-                            torrent = torrent,
-                            isSelected = false,
-                            isTrackerBlurEnabled = false,
-                            revealedTrackerNames = emptySet(),
-                            onClick = {},
-                            onLongClick = {},
-                            onToggleStatus = {},
-                        )
-                    }
-                }
-
-                FloatingTopControls(
-                    titleText = "正在下载",
-                    sizeText = "44.2 GB",
-                    altSpeedEnabled = true,
-                    selectedCount = 0,
-                    onMenuClick = {},
-                    onTurtleClick = {},
-                    onCloseSelection = {},
-                    onSelectAll = {},
-                    onDeleteSelected = {},
-                    onStartSelected = {},
-                    onStopSelected = {},
-                    onRenameSelected = {},
-                    onSetLocationSelected = {},
-                    onSetHrSelected = {},
-                    onVerifySelected = {},
-                    onReannounceSelected = {},
-                    isDark = true,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-
-                LiquidBottomBarContent(
-                    dlSpeed = "1.2 MB/s",
-                    ulSpeed = "1.3 MB/s",
-                    onSearchQueryChange = {},
-                    onSearchToggle = {},
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-            }
-        }
-    }
+    TorrentListPreviewScaffold(isDark = true, titleText = "正在下载", sizeText = "44.2 GB", altSpeedEnabled = true)
 }

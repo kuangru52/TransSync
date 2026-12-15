@@ -67,26 +67,15 @@ fun TopBarGlassSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current
     val isDark = isSystemInDarkTheme()
-    val isInspection = LocalInspectionMode.current
 
-    val topBarVersion by SettingsManager.topBarGlassParamsVersion.collectAsState()
-    val glassParams = remember(isDark, topBarVersion) { SettingsManager.getTopBarGlassParams(context, isDark) }
+    val glassParams = remember(isDark) { SettingsManager.getTopBarGlassParams(context, isDark) }
 
-    val barBgColor = if (isDark) Color(0x99141D26) else Color(0xA6FFFFFF)
+    val barBgColor = appPalette(isDark).card
 
     var posInRoot by remember { mutableStateOf(Offset.Zero) }
 
-    val cachedShader = remember {
-        if (!isInspection && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)) {
-            try {
-                android.graphics.RuntimeShader(LIQUID_GLASS_AGSL)
-            } catch (_: Exception) { null }
-        } else null
-    }
-
-    val hasGlassEffect = ((glassParams.refraction != 0f) || (glassParams.blurRadius > 0f) || (glassParams.whitePoint > 0f))
+    val hasGlassEffect = glassParams.hasEffect
 
     // Layer 2 (Middle): Surface Container
     Surface(
@@ -119,52 +108,14 @@ fun TopBarGlassSurface(
                     modifier = Modifier
                         .matchParentSize()
                         .clip(shape)
-                        .graphicsLayer {
-                            clip = true
-                            this.shape = shape
-                            if (!isInspection && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)) {
-                                if ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) && (cachedShader != null)) {
-                                    try {
-                                        cachedShader.setFloatUniform("size", size.width, size.height)
-                                        val radiusPx = if (shape == CircleShape) {
-                                            (minOf(size.width, size.height) / 2f)
-                                        } else {
-                                            with(density) { cornerRadius.toPx() }
-                                        }
-                                        cachedShader.setFloatUniform("cornerRadius", radiusPx)
-                                        cachedShader.setFloatUniform("refraction", with(density) { glassParams.refraction.dp.toPx() })
-                                        cachedShader.setFloatUniform("refractionHeight", with(density) { glassParams.refractionHeight.dp.toPx() })
-                                        cachedShader.setFloatUniform("saturationBoost", glassParams.saturationBoost)
-                                        cachedShader.setFloatUniform("contrast", glassParams.contrast)
-                                        cachedShader.setFloatUniform("whitePoint", glassParams.whitePoint)
-
-                                        val runtimeEffect = android.graphics.RenderEffect.createRuntimeShaderEffect(cachedShader, "content")
-                                        val blurPx = with(density) { glassParams.blurRadius.dp.toPx() }
-                                        val blurEffect = android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP)
-                                        renderEffect = android.graphics.RenderEffect.createChainEffect(runtimeEffect, blurEffect).asComposeRenderEffect()
-                                    } catch (_: Exception) {
-                                        val blurPx = with(density) { glassParams.blurRadius.dp.toPx() }
-                                        renderEffect = android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP).asComposeRenderEffect()
-                                    }
-                                } else {
-                                    val blurPx = with(density) { glassParams.blurRadius.dp.toPx() }
-                                    renderEffect = android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP).asComposeRenderEffect()
-                                }
-                            }
-                        }
-                        .drawBehind {
-                            if (backdropLayer != null) {
-                                try {
-                                    translate(left = -posInRoot.x, top = -posInRoot.y) {
-                                        drawLayer(backdropLayer)
-                                    }
-                                } catch (_: Exception) {}
-                            }
-                            drawRect(color = barBgColor)
-                            if (glassParams.whitePoint > 0f) {
-                                drawRect(color = Color.White.copy(alpha = (glassParams.whitePoint * 0.3f).coerceIn(0f, 0.4f)))
-                            }
-                        }
+                        .liquidGlass(
+                            params = glassParams,
+                            shape = shape,
+                            cornerRadius = cornerRadius,
+                            backdropLayer = backdropLayer,
+                            backdropOffset = { posInRoot },
+                            tint = barBgColor,
+                        )
                 )
             }
 
@@ -189,8 +140,9 @@ fun SettingsTopBar(
     backdropLayer: GraphicsLayer? = null,
     isDark: Boolean = isSystemInDarkTheme(),
 ) {
-    val barBorderColor = if (isDark) Color(0x3BFFFFFF) else Color(0x55E0E0E0)
-    val textColor = if (isDark) Color.White else Color(0xFF2D3436)
+    val palette = appPalette(isDark)
+    val barBorderColor = palette.border
+    val textColor = palette.textPrimary
     val arrowRotation = backSwipeRatio * 180f
 
     Box(
@@ -247,7 +199,7 @@ fun FloatingTopControls(
     altSpeedEnabled: Boolean,
     selectedCount: Int,
     modifier: Modifier = Modifier,
-    drawerSlideRatio: Float = 0f,
+    drawerSlideRatio: () -> Float = { 0f },
     backdropLayer: GraphicsLayer? = null,
     onMenuClick: () -> Unit,
     onTurtleClick: () -> Unit,
@@ -263,16 +215,9 @@ fun FloatingTopControls(
     onReannounceSelected: () -> Unit,
     isDark: Boolean = isSystemInDarkTheme(),
 ) {
-    val barBorderColor = if (isDark) Color(0x3BFFFFFF) else Color(0x55E0E0E0)
-    val textColor = if (isDark) Color.White else Color(0xFF2D3436)
-
-    val menuRotation = drawerSlideRatio * 180f
-
-    val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
-
-    val isDeveloperMode = remember { SettingsManager.isDeveloperMode(context) }
-    var showTuningInspector by remember { mutableStateOf(value = false) }
+    val palette = appPalette(isDark)
+    val barBorderColor = palette.border
+    val textColor = palette.textPrimary
 
     Row(
         modifier = modifier
@@ -305,7 +250,7 @@ fun FloatingTopControls(
                         modifier = Modifier
                             .size(20.dp)
                             .graphicsLayer {
-                                rotationZ = menuRotation
+                                rotationZ = drawerSlideRatio() * 180f
                             },
                     )
                     Spacer(modifier = Modifier.width(10.dp))
@@ -322,7 +267,7 @@ fun FloatingTopControls(
                         text = "($sizeText)",
                         style = TextStyle(
                             fontSize = 13.sp,
-                            color = if (isDark) Color(0xFF9EABB8) else Color(0xFF636E72),
+                            color = palette.textSecondary,
                         ),
                     )
                 }
@@ -334,16 +279,7 @@ fun FloatingTopControls(
                 backdropLayer = backdropLayer,
                 onClick = onTurtleClick,
                 modifier = Modifier
-                    .size(44.dp)
-                    .pointerInput(Unit) {
-                        detectVerticalDragGestures { change, dragAmount ->
-                            if (isDeveloperMode && dragAmount > 10f) {
-                                change.consume()
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                showTuningInspector = true
-                            }
-                        }
-                    },
+                    .size(44.dp),
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -352,7 +288,7 @@ fun FloatingTopControls(
                     Icon(
                         painter = painterResource(id = if (altSpeedEnabled) R.drawable.ic_turtle else R.drawable.ic_turtle_outline),
                         contentDescription = stringResource(R.string.cd_alt_speed),
-                        tint = if (altSpeedEnabled) Color(0xFFF9A825) else textColor,
+                        tint = if (altSpeedEnabled) palette.statusVerifying else textColor,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -400,31 +336,6 @@ fun FloatingTopControls(
             )
         }
     }
-
-    if (showTuningInspector && isDeveloperMode) {
-        val glassParams = SettingsManager.getTopBarGlassParams(context, isDark)
-        var liveParams by remember(isDark, glassParams) { mutableStateOf(glassParams) }
-        LiquidGlassTuningInspector(
-            refractionDp = liveParams.refraction,
-            refractionHeightDp = liveParams.refractionHeight,
-            blurRadiusDp = liveParams.blurRadius,
-            saturationBoost = liveParams.saturationBoost,
-            contrast = liveParams.contrast,
-            whitePoint = liveParams.whitePoint,
-            onRefractionChange = { liveParams = liveParams.copy(refraction = it); SettingsManager.saveTopBarGlassParams(context, liveParams) },
-            onRefractionHeightChange = { liveParams = liveParams.copy(refractionHeight = it); SettingsManager.saveTopBarGlassParams(context, liveParams) },
-            onBlurRadiusChange = { liveParams = liveParams.copy(blurRadius = it); SettingsManager.saveTopBarGlassParams(context, liveParams) },
-            onSaturationBoostChange = { liveParams = liveParams.copy(saturationBoost = it); SettingsManager.saveTopBarGlassParams(context, liveParams) },
-            onContrastChange = { liveParams = liveParams.copy(contrast = it); SettingsManager.saveTopBarGlassParams(context, liveParams) },
-            onWhitePointChange = { liveParams = liveParams.copy(whitePoint = it); SettingsManager.saveTopBarGlassParams(context, liveParams) },
-            onReset = {
-                val defParams = GlassParams(if (isDark) -25f else 25f, 12f, 20f, 1.5f, 0.15f, 0.10f)
-                liveParams = defParams
-                SettingsManager.saveTopBarGlassParams(context, defParams)
-            },
-            onSave = { showTuningInspector = false },
-        ) { showTuningInspector = false }
-    }
 }
 
 /**
@@ -448,8 +359,9 @@ fun MultiSelectRightCapsule(
 ) {
     var isExpanded by remember { mutableStateOf(value = false) }
 
-    val barBorderColor = if (isDark) Color(0x3BFFFFFF) else Color(0x55E0E0E0)
-    val textColor = if (isDark) Color.White else Color(0xFF2D3436)
+    val palette = appPalette(isDark)
+    val barBorderColor = palette.border
+    val textColor = palette.textPrimary
 
     BackHandler(enabled = isExpanded) {
         isExpanded = false
@@ -510,7 +422,7 @@ fun MultiSelectRightCapsule(
                         Icon(
                             painter = painterResource(id = R.drawable.ic_delete),
                             contentDescription = stringResource(R.string.btn_delete),
-                            tint = Color(0xFFFF5252),
+                            tint = palette.statusError,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -557,7 +469,8 @@ private fun FusedMenuItem(
     onClose: () -> Unit,
 ) {
     val isDark = isSystemInDarkTheme()
-    val textColor = if (enabled) (if (isDark) Color.White else Color(0xFF2D3436)) else (if (isDark) Color(0xFF636E72) else Color(0xFFB0BEC5))
+    val palette = appPalette(isDark)
+    val textColor = if (enabled) palette.textPrimary else palette.textTertiary
 
     Box(
         modifier = Modifier
@@ -586,15 +499,15 @@ private fun FusedMenuItem(
 fun DetailTopBar(
     currentPage: Int,
     modifier: Modifier = Modifier,
-    backSwipeRatio: Float = 0f,
+    backSwipeRatio: () -> Float = { 0f },
     backdropLayer: GraphicsLayer? = null,
     onTabSelected: (Int) -> Unit,
     onBackClick: () -> Unit,
     isDark: Boolean = isSystemInDarkTheme(),
 ) {
-    val barBorderColor = if (isDark) Color(0x3BFFFFFF) else Color(0x55E0E0E0)
-    val textColor = if (isDark) Color.White else Color(0xFF2D3436)
-    val arrowRotation = backSwipeRatio * 180f
+    val palette = appPalette(isDark)
+    val barBorderColor = palette.border
+    val textColor = palette.textPrimary
 
     Box(
         modifier = modifier
@@ -623,15 +536,15 @@ fun DetailTopBar(
                     modifier = Modifier
                         .size(20.dp)
                         .graphicsLayer {
-                            rotationZ = arrowRotation
+                            rotationZ = backSwipeRatio() * 180f
                         },
                 )
             }
         }
 
         // 中间 [信息 / 节点] 分段选项卡胶囊
-        val activeBgColor = if (isDark) Color(0x44FFFFFF) else Color(0x55FFFFFF)
-        val activeBorderColor = if (isDark) Color(0xAAFFFFFF) else Color(0xCCFFFFFF)
+        val activeBgColor = palette.accentSurface
+        val activeBorderColor = palette.borderStrong
 
         TopBarGlassSurface(
             shape = RoundedCornerShape(100.dp),
@@ -669,7 +582,7 @@ fun DetailTopBar(
                                 text = title,
                                 fontSize = 14.5.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isDark) Color.White else Color(0xFF2D3436),
+                                color = if (isSelected) palette.accent else palette.textSecondary,
                             )
                         }
                     }
@@ -708,7 +621,7 @@ fun getFilterTitleText(filter: String): String {
 @Composable
 fun FloatingTopControls_Normal_Light_Preview() {
     MaterialTheme {
-        Surface(modifier = Modifier.fillMaxWidth().height(60.dp), color = Color(0xFFF0F2F5)) {
+        Surface(modifier = Modifier.fillMaxWidth().height(60.dp), color = Color(0xFFF5F7FA)) {
             FloatingTopControls(
                 titleText = "全部任务",
                 sizeText = "58.5 GB",
@@ -736,7 +649,7 @@ fun FloatingTopControls_Normal_Light_Preview() {
 @Composable
 fun FloatingTopControls_MultiSelect_Dark_Preview() {
     MaterialTheme {
-        Surface(modifier = Modifier.fillMaxWidth().height(120.dp), color = Color(0xFF161F29)) {
+        Surface(modifier = Modifier.fillMaxWidth().height(120.dp), color = Color(0xFF0E141D)) {
             FloatingTopControls(
                 titleText = "全部任务",
                 sizeText = "58.5 GB",
@@ -764,7 +677,7 @@ fun FloatingTopControls_MultiSelect_Dark_Preview() {
 @Composable
 fun SettingsTopBar_Preview() {
     MaterialTheme {
-        Surface(modifier = Modifier.fillMaxWidth().height(60.dp), color = Color(0xFFF0F2F5)) {
+        Surface(modifier = Modifier.fillMaxWidth().height(60.dp), color = Color(0xFFF5F7FA)) {
             SettingsTopBar(
                 onBackClick = {},
                 isDark = false
@@ -777,7 +690,7 @@ fun SettingsTopBar_Preview() {
 @Composable
 fun DetailTopBar_Preview() {
     MaterialTheme {
-        Surface(modifier = Modifier.fillMaxWidth().height(60.dp), color = Color(0xFF161F29)) {
+        Surface(modifier = Modifier.fillMaxWidth().height(60.dp), color = Color(0xFF0E141D)) {
             DetailTopBar(
                 currentPage = 0,
                 onTabSelected = {},

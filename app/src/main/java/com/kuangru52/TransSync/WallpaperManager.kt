@@ -2,6 +2,7 @@ package com.kuangru52.transsync
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.core.net.toUri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -87,14 +88,68 @@ object WallpaperManager {
     }
 
     /**
+     * 按屏幕尺寸计算下采样倍数，避免把 4K 壁纸按原尺寸解成几十 MB 的位图。
+     */
+    private fun sampleSizeOf(bounds: BitmapFactory.Options, targetWidth: Int, targetHeight: Int): Int {
+        var sample = 1
+        val safeWidth = targetWidth.coerceAtLeast(1)
+        val safeHeight = targetHeight.coerceAtLeast(1)
+        while ((bounds.outWidth / (sample * 2) >= safeWidth) &&
+            (bounds.outHeight / (sample * 2) >= safeHeight)
+        ) {
+            sample *= 2
+        }
+        return sample
+    }
+
+    private fun decodeSampledFile(path: String, targetWidth: Int, targetHeight: Int): android.graphics.Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if ((bounds.outWidth <= 0) || (bounds.outHeight <= 0)) return null
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSizeOf(bounds, targetWidth, targetHeight) }
+        return BitmapFactory.decodeFile(path, options)
+    }
+
+    private fun decodeSampledUri(context: Context, uri: Uri, targetWidth: Int, targetHeight: Int): android.graphics.Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if ((bounds.outWidth <= 0) || (bounds.outHeight <= 0)) return null
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSizeOf(bounds, targetWidth, targetHeight) }
+        return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+    }
+
+    // 同一张壁纸会在列表页、详情页、设置页各渲染一次，缓存解码结果避免重复解码与重复占内存。
+    @Volatile
+    private var cachedBitmapKey: String? = null
+    @Volatile
+    private var cachedBitmap: ImageBitmap? = null
+
+    private fun cachedDecode(key: String, decoder: () -> android.graphics.Bitmap?): ImageBitmap? {
+        cachedBitmap?.let { if (cachedBitmapKey == key) return it }
+        val bitmap = decoder() ?: return null
+        return bitmap.asImageBitmap().also {
+            cachedBitmap = it
+            cachedBitmapKey = key
+        }
+    }
+
+    private fun targetSizeOf(context: Context): Pair<Int, Int> {
+        val metrics = context.resources.displayMetrics
+        return metrics.widthPixels to metrics.heightPixels
+    }
+
+    /**
      * 根据当前壁纸模式（Bing 或 本地轮播）获取当前应该呈现的 ImageBitmap
      */
     suspend fun loadCurrentWallpaperBitmap(context: Context, mode: String, localUris: List<String>): ImageBitmap? = withContext(Dispatchers.IO) {
         try {
+            val (targetWidth, targetHeight) = targetSizeOf(context)
             if (mode == "bing") {
                 val bingFile = getBingWallpaperFile(context)
                 if ((bingFile != null) && (bingFile.exists())) {
-                    return@withContext BitmapFactory.decodeFile(bingFile.absolutePath)?.asImageBitmap()
+                    return@withContext cachedDecode(bingFile.absolutePath) {
+                        decodeSampledFile(bingFile.absolutePath, targetWidth, targetHeight)
+                    }
                 }
             } else if (mode == "local" && localUris.isNotEmpty()) {
                 // 每 1 小时自动轮播 (按当前小时时间戳 % 图片列表数量)
@@ -106,20 +161,19 @@ object WallpaperManager {
                 if (uriStr.startsWith("/")) {
                     val file = File(uriStr)
                     if ((file.exists()) && (file.length() > 0L)) {
-                        val bitmap = BitmapFactory.decodeFile(file.absolutePath)
-                        if (bitmap != null) return@withContext bitmap.asImageBitmap()
+                        val bitmap = cachedDecode(file.absolutePath) {
+                            decodeSampledFile(file.absolutePath, targetWidth, targetHeight)
+                        }
+                        if (bitmap != null) return@withContext bitmap
                     }
                 }
 
                 // 2. 尝试解译 content:// 协议 Uri
                 try {
                     val uri = uriStr.toUri()
-                    val inputStream = context.contentResolver.openInputStream(uri)
-                    if (inputStream != null) {
-                        val bitmap = BitmapFactory.decodeStream(inputStream)
-                        inputStream.close()
-                        if (bitmap != null) return@withContext bitmap.asImageBitmap()
-                    }
+                    cachedDecode("uri:$uriStr") {
+                        decodeSampledUri(context, uri, targetWidth, targetHeight)
+                    }?.let { return@withContext it }
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
@@ -140,7 +194,7 @@ fun WallpaperBackground(
 ) {
     val isInspection = LocalInspectionMode.current
     val isDark = isSystemInDarkTheme()
-    val baseColor = if (isDark) Color(0xFF161F29) else Color(0xFFF0F2F5)
+    val baseColor = if (isDark) Color(0xFF0E141D) else Color(0xFFF5F7FA)
 
     if (isInspection) {
         Box(

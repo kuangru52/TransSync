@@ -29,9 +29,11 @@ class TorrentDetailActivity : AppCompatActivity() {
         torrentId = intent.getIntExtra("torrent_id", -1)
         torrentHash = intent.getStringExtra("torrent_hash") ?: ""
 
-        val rpcUrl = intent.getStringExtra("rpcUrl") ?: ""
-        val user = intent.getStringExtra("user") ?: ""
-        val pass = intent.getStringExtra("pass") ?: ""
+        // 凭据从本地加密存储读取，避免明文密码随 Intent 落盘。
+        val activeServer = ServerManager.getActiveServer(this)
+        val rpcUrl = activeServer?.rpcUrl.orEmpty()
+        val user = activeServer?.user.orEmpty()
+        val pass = activeServer?.pass.orEmpty()
 
         setContent {
             MaterialTheme {
@@ -47,15 +49,5 @@ class TorrentDetailActivity : AppCompatActivity() {
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun setupStatusBar() {
-        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
-
-        val controller = androidx.core.view.WindowInsetsControllerCompat(window, window.decorView)
-        val isDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        controller.isAppearanceLightStatusBars = !isDark
-        controller.isAppearanceLightNavigationBars = !isDark
-    }
+    private fun setupStatusBar() = AppWindowUtils.applyEdgeToEdge(this)
 }

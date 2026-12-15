@@ -16,12 +16,34 @@ object DownloadDirManager {
 
     private const val PREFS_NAME = "app_prefs"
     private const val KEY_HISTORY_DIRS_PREFIX = "history_dirs_server_"
+    private const val KEY_DEFAULT_DIR_PREFIX = "default_dir_server_"
 
-    private fun getStorageKey(context: Context, serverId: String? = null): String {
-        val effectiveServerId = serverId?.ifBlank { null }
+    private fun effectiveServerId(context: Context, serverId: String? = null): String =
+        serverId?.ifBlank { null }
             ?: ServerManager.getActiveServer(context)?.id
             ?: "default"
-        return "$KEY_HISTORY_DIRS_PREFIX$effectiveServerId"
+
+    private fun getStorageKey(context: Context, serverId: String? = null): String =
+        "$KEY_HISTORY_DIRS_PREFIX${effectiveServerId(context, serverId)}"
+
+    /**
+     * 服务器自身配置的默认下载目录（Transmission 的 session-get download-dir）。
+     * 用于给添加弹窗提供真实可用的默认值，避免硬编码一个服务器上不存在的路径。
+     */
+    fun getDefaultDir(context: Context, serverId: String? = null): String? {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString("$KEY_DEFAULT_DIR_PREFIX${effectiveServerId(context, serverId)}", null)
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    fun saveDefaultDir(context: Context, dir: String, serverId: String? = null) {
+        // 种子里的目录不带结尾斜杠，这里统一一下，避免下拉里出现两个只差斜杠的选项
+        val trimmed = dir.trim().trimEnd('/').ifEmpty { "/" }
+        if (trimmed.isBlank()) return
+        val key = "$KEY_DEFAULT_DIR_PREFIX${effectiveServerId(context, serverId)}"
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getString(key, null) == trimmed) return
+        prefs.edit { putString(key, trimmed) }
     }
 
     /**
@@ -35,6 +57,9 @@ object DownloadDirManager {
         val activeDirs = currentTorrents?.asSequence()?.mapNotNull { it.downloadDir }
             ?.filter { it.isNotBlank() }
             ?.toSet() ?: emptySet()
+
+        // 服务器自己的默认目录也要出现在下拉候选里
+        getDefaultDir(context, serverId)?.let { historyDirs.add(it) }
 
         if (activeDirs.isNotEmpty()) {
             val originalSize = historyDirs.size

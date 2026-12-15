@@ -118,8 +118,6 @@
     <string name="btn_backup">Backup</string>
     <string name="btn_restore">Restore</string>
     <string name="tracker_dialog_placeholder">One per line, e.g. www.google=Google</string>
-    <string name="settings_title_developer">Developer Mode</string>
-    <string name="settings_desc_developer">Enable to allow swiping up on speed bar for live UI shader tuning</string>
 
     <string name="cd_open_menu">Open Menu</string>
     <string name="cd_alt_speed">Alternative Speed</string>
@@ -137,8 +135,6 @@
     <string name="wallpaper_bing">Bing Daily</string>
     <string name="wallpaper_local">Local Rotation</string>
     <string name="msg_saved_wallpapers">Successfully saved %d local wallpapers</string>
-    <string name="msg_dev_mode_on">Developer mode enabled</string>
-    <string name="msg_dev_mode_off">Developer mode disabled</string>
     <string name="label_wallpaper_mode">Wallpaper Mode</string>
     <string name="local_wallpaper_selected">Selected %1$d (hourly rotation)</string>
 
@@ -171,4 +167,47 @@
     <string name="cd_delete">Delete</string>
     <string name="cd_pick_avatar">Select Photo</string>
     <string name="cd_toggle_password">Toggle Password Visibility</string>
+    <string name="action_retry">Retry</string>
+    <string name="list_empty_title">No torrents yet</string>
+    <string name="list_empty_hint">Pull down to refresh, or tap the button at bottom right to add one</string>
+    <string name="list_empty_filtered_title">Nothing matches this filter</string>
+    <string name="list_empty_filtered_hint">Try another category, or clear the search keyword below</string>
+    <string name="list_empty_error_title">Failed to load</string>
+    <string name="list_empty_error_hint">Check the server connection and retry</string>
+    <!-- 补齐原先只有中文的 21 个键 -->
+    <string name="label_eta_short">Time left: %s</string>
+    <string name="msg_update_failed_with_msg">Update failed: %s</string>
+    <string name="msg_notification_denied">Notification permission denied. You will not receive download-finished alerts.</string>
+    <string name="msg_fill_all_fields">Please fill in all fields</string>
+    <string name="msg_error_with_msg">Error: %1$s</string>
+    <string name="msg_local_file_selected">Local file selected</string>
+    <string name="error_network">Network error</string>
+    <string name="error_operation_failed">Operation failed: %d</string>
+    <string name="title_torrents">Torrents</string>
+    <string name="search_hint">Search torrents&#8230;</string>
+    <string name="label_downloaded_with_progress">%1$s (%2$s)</string>
+    <string name="label_peers_full">%1$d / %2$d / %3$d</string>
+    <string name="label_eta_stat">Time left</string>
+    <string name="label_hr_stat">H&amp;R</string>
+    <string name="hr_list_countdown_format">%1$dh %2$dm</string>
+    <string name="label_hr_remaining">%1$s left</string>
+    <string name="notif_download_finished_title">%1$d torrents finished downloading</string>
+    <string name="notif_hr_finished_title">%1$d torrents met the H&amp;R requirement</string>
+    <string name="settings_title_server">Server connection</string>
+    <string name="dialog_delete_server_title">Delete server</string>
+    <string name="dialog_delete_server_text">Delete server "%s"?</string>
+    <!-- Toast 与无障碍描述 -->
+    <string name="msg_select_server_first">Please select a server first</string>
+    <string name="msg_server_url_empty">Server address is empty</string>
+    <string name="msg_avatar_load_failed">Failed to load image</string>
+    <string name="msg_avatar_reset">Icon reset</string>
+    <string name="msg_enter_server_url">Please enter a server address</string>
+    <string name="msg_qbit_connected">Connected. qBittorrent Web API responded.</string>
+    <string name="msg_connect_failed">Connection failed: %1$s</string>
+    <string name="msg_transmission_connected">Connected. Transmission responded.</string>
+    <string name="msg_transmission_auth_failed">Connection failed: authentication error (401). Check your username and password.</string>
+    <string name="msg_copied">Copied to clipboard</string>
+    <string name="cd_hr_cleared">H&amp;R requirement met</string>
+    <string name="cd_search">Search</string>
+    <string name="cd_connection_warning">Connection security warning</string>
 </resources>

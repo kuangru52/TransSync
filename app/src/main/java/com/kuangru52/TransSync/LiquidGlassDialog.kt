@@ -39,69 +39,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-const val LIQUID_GLASS_AGSL = """
-    uniform shader content;
-    uniform float2 size;
-    uniform float cornerRadius;
-    uniform float refraction;
-    uniform float refractionHeight;
-    uniform float saturationBoost;
-    uniform float contrast;
-    uniform float whitePoint;
-
-    float sdRoundedBox(float2 p, float2 b, float r) {
-        float2 q = abs(p) - b + float2(r);
-        return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
-    }
-
-    float2 getNormal(float2 p, float2 b, float r) {
-        float e = 1.0;
-        float d = sdRoundedBox(p, b, r);
-        float dx = sdRoundedBox(p + float2(e, 0.0), b, r) - d;
-        float dy = sdRoundedBox(p + float2(0.0, e), b, r) - d;
-        float len = length(float2(dx, dy));
-        return len > 0.0001 ? float2(dx, dy) / len : float2(0.0);
-    }
-
-    vec4 main(float2 coord) {
-        float2 halfSize = size * 0.5;
-        float2 p = coord - halfSize;
-        float r = min(cornerRadius, min(halfSize.x, halfSize.y));
-        
-        float dist = sdRoundedBox(p, halfSize, r);
-        if (dist > 0.0) {
-            return vec4(0.0);
-        }
-        
-        float2 norm = getNormal(p, halfSize, r);
-        float edgeFactor = clamp(-dist / max(refractionHeight, 1.0), 0.0, 1.0);
-        float lensFactor = sin((1.0 - edgeFactor) * 1.5707963);
-        float2 disp = -norm * (lensFactor * abs(refraction));
-        
-        float dispScale = abs(refraction) / 60.0;
-        float4 colR = content.eval(coord + disp * (1.0 + 0.08 * dispScale));
-        float4 colG = content.eval(coord + disp);
-        float4 colB = content.eval(coord + disp * (1.0 - 0.08 * dispScale));
-        
-        vec3 baseRgb = vec3(colR.r, colG.g, colB.b);
-        float luma = dot(baseRgb, vec3(0.2126, 0.7152, 0.0722));
-        vec3 satRgb = mix(vec3(luma), baseRgb, saturationBoost);
-        
-        // 白点平移拉伸 (White Point 曝光调升)
-        vec3 whitePointRgb = satRgb + vec3(whitePoint);
-        
-        // 对比度调控 (Contrast)
-        vec3 contrastRgb = (whitePointRgb - vec3(0.5)) * (1.0 + contrast) + vec3(0.5);
-        
-        // 菲涅尔边缘镜面高光
-        float edgeSpecular = pow(1.0 - edgeFactor, 3.0);
-        vec3 finalRgb = clamp(contrastRgb + vec3(edgeSpecular * 0.20), vec3(0.0), vec3(1.0));
-        
-        float alpha = max(colG.a, max(colR.a, colB.a));
-        return vec4(finalRgb, alpha);
-    }
-"""
-
 /**
  * 3D 液态玻璃通用对话框 (LiquidGlassDialog.kt)
  *
@@ -119,7 +56,7 @@ fun LiquidGlassDialog(
     title: String = "",
     titleContent: (@Composable () -> Unit)? = null,
     confirmButtonText: String = "确定",
-    confirmButtonColor: Color = Color(0xFF1D88E3),
+    confirmButtonColor: Color = appPaletteOf(false).accent,
     isConfirmEnabled: Boolean = true,
     onConfirm: () -> Unit,
     bottomLeftContent: (@Composable () -> Unit)? = null,
@@ -136,17 +73,23 @@ fun LiquidGlassDialog(
     val dialogCard = @Composable {
         val context = LocalContext.current
         val isDark = isSystemInDarkTheme()
-        val effectiveRefractionDp = refractionDp ?: SettingsManager.getDialogRefraction(context, isDark)
-        val effectiveRefractionHeightDp = refractionHeightDp ?: SettingsManager.getDialogHeight(context, isDark)
-        val effectiveBlurRadiusDp = blurRadiusDp ?: SettingsManager.getDialogBlur(context, isDark)
-        val effectiveSaturationBoost = saturationBoost ?: SettingsManager.getDialogSaturation(context, isDark)
-        val effectiveContrast = contrast ?: SettingsManager.getDialogContrast(context, isDark)
-        val effectiveWhitePoint = whitePoint ?: SettingsManager.getDialogWhitePoint(context, isDark)
+
+        val persistedParams = remember(isDark) {
+            SettingsManager.getDialogGlassParams(context, isDark)
+        }
+        val effectiveParams = GlassParams(
+            refraction = refractionDp ?: persistedParams.refraction,
+            refractionHeight = refractionHeightDp ?: persistedParams.refractionHeight,
+            blurRadius = blurRadiusDp ?: persistedParams.blurRadius,
+            saturationBoost = saturationBoost ?: persistedParams.saturationBoost,
+            contrast = contrast ?: persistedParams.contrast,
+            whitePoint = whitePoint ?: persistedParams.whitePoint,
+        )
 
         val glassBorderBrush = Brush.linearGradient(
             colors = listOf(
                 Color.White.copy(alpha = if (isDark) 0.35f else 0.85f),
-                if (isDark) Color(0x3BFFFFFF) else Color(0x40E0E0E0),
+                Color.White.copy(alpha = if (isDark) 0.35f else 0.70f),
             ),
             start = Offset.Zero,
             end = Offset(400f, 400f),
@@ -160,7 +103,6 @@ fun LiquidGlassDialog(
             start = Offset.Zero,
             end = Offset(300f, 300f),
         )
-        val density = LocalDensity.current
         val dialogView = LocalView.current
 
         val dialogInstanceId = remember { java.util.UUID.randomUUID().toString() }
@@ -205,15 +147,7 @@ fun LiquidGlassDialog(
             val localOffsetY = (cardAbsoluteScreenPosition.y - boxPositionInRoot.y).coerceAtLeast(0f)
 
             // 1. 中间层 (Middle Glass Layer)：独立折射与模糊卡片底框，不包含任何文字与按钮
-            val glassTint = if (isDark) Color(0x331F2A38) else Color(0x33FFFFFF)
-
-            val cachedShader = remember {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    try {
-                        android.graphics.RuntimeShader(LIQUID_GLASS_AGSL)
-                    } catch (_: Exception) { null }
-                } else null
-            }
+            val glassTint = if (isDark) Color(0x2E16202C) else Color(0x33FFFFFF)
 
             DisposableEffect(Unit) {
                 onDispose {
@@ -226,80 +160,43 @@ fun LiquidGlassDialog(
                     .matchParentSize()
                     .clip(RoundedCornerShape(24.dp))
                     .border(1.dp, glassBorderBrush, RoundedCornerShape(24.dp))
-                    .graphicsLayer {
-                        clip = true
-                        shape = RoundedCornerShape(24.dp)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            if ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) && (effectiveRefractionDp != 0f) && (cachedShader != null)) {
-                                try {
-                                    cachedShader.setFloatUniform("size", size.width, size.height)
-                                    cachedShader.setFloatUniform("cornerRadius", with(density) { 24.dp.toPx() })
-                                    cachedShader.setFloatUniform("refraction", with(density) { effectiveRefractionDp.dp.toPx() })
-                                    cachedShader.setFloatUniform("refractionHeight", with(density) { effectiveRefractionHeightDp.dp.toPx() })
-                                    cachedShader.setFloatUniform("saturationBoost", effectiveSaturationBoost)
-                                    cachedShader.setFloatUniform("contrast", effectiveContrast)
-                                    cachedShader.setFloatUniform("whitePoint", effectiveWhitePoint)
-
-                                    val runtimeShaderEffect = android.graphics.RenderEffect.createRuntimeShaderEffect(cachedShader, "content")
-
-                                    renderEffect = if (effectiveBlurRadiusDp > 0f) {
-                                        val blurPx = with(density) { effectiveBlurRadiusDp.dp.toPx() }
-                                        val blur = android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP)
-                                        android.graphics.RenderEffect.createChainEffect(runtimeShaderEffect, blur).asComposeRenderEffect()
-                                    } else {
-                                        runtimeShaderEffect.asComposeRenderEffect()
-                                    }
-                                } catch (e: Exception) {
-                                    e.printStackTrace()
-                                    if (effectiveBlurRadiusDp > 0f) {
-                                        val blurPx = with(density) { effectiveBlurRadiusDp.dp.toPx() }
-                                        val blur = android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP)
-                                        renderEffect = blur.asComposeRenderEffect()
-                                    }
+                    .liquidGlass(
+                        params = effectiveParams,
+                        shape = RoundedCornerShape(24.dp),
+                        cornerRadius = 24.dp,
+                        backdrop = {
+                            val capturedBitmap = backdropBitmap
+                            val layer = backdropLayer
+                            if (capturedBitmap != null) {
+                                translate(left = -localOffsetX, top = -localOffsetY) {
+                                    drawImage(capturedBitmap)
                                 }
-                            } else if (effectiveBlurRadiusDp > 0f) {
-                                val blurPx = with(density) { effectiveBlurRadiusDp.dp.toPx() }
-                                val blur = android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP)
-                                renderEffect = blur.asComposeRenderEffect()
+                            } else if (layer != null) {
+                                translate(left = -localOffsetX, top = -localOffsetY) {
+                                    drawLayer(layer)
+                                }
+                            } else {
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        colors = if (isDark) listOf(
+                                            Color(0xFF1B2836),
+                                            Color(0xFF131C28),
+                                            Color(0xFF0C131C),
+                                        ) else listOf(
+                                            Color(0xFFFFFFFF),
+                                            Color(0xFFEAF0F8),
+                                            Color(0xFFDCE6F2),
+                                        ),
+                                        center = Offset(size.width * 0.3f, size.height * 0.2f),
+                                        radius = maxOf(size.width, size.height) * 1.2f,
+                                    ),
+                                )
                             }
-                        }
-                    }
-                    .drawWithContent {
-                        val capturedBitmap = backdropBitmap
-                        if (capturedBitmap != null) {
-                            translate(
-                                left = -localOffsetX,
-                                top = -localOffsetY,
-                            ) {
-                                drawImage(capturedBitmap)
-                            }
-                            drawRect(color = glassTint)
-                        } else if (backdropLayer != null) {
-                            translate(
-                                left = -localOffsetX,
-                                top = -localOffsetY,
-                            ) {
-                                drawLayer(backdropLayer)
-                            }
-                            drawRect(color = glassTint)
-                        } else {
-                            val glassMeshBrush = Brush.radialGradient(
-                                colors = if (isDark) listOf(
-                                    Color(0xFF2A3B4E),
-                                    Color(0xFF1E2C3D),
-                                    Color(0xFF131E2C),
-                                ) else listOf(
-                                    Color(0xFFFFFFFF),
-                                    Color(0xFFE4EFF5),
-                                    Color(0xFFCCE0EC),
-                                ),
-                                center = Offset(size.width * 0.3f, size.height * 0.2f),
-                                radius = maxOf(size.width, size.height) * 1.2f,
-                            )
-                            drawRect(brush = glassMeshBrush)
-                        }
-                        drawRect(brush = glassSpecularGradient)
-                    },
+                        },
+                        tint = glassTint,
+                        whiteOverlay = false,
+                        decoration = { drawRect(brush = glassSpecularGradient) },
+                    ),
             )
 
             // 2. 最上层 (Top Foreground Layer)：100% 绝对清晰的前景文本、输入框与操作按钮
@@ -322,7 +219,7 @@ fun LiquidGlassDialog(
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
-                            color = if (isDark) Color.White else Color(0xFF2D3436),
+                            color = appPalette(isDark).textPrimary,
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -365,7 +262,7 @@ fun LiquidGlassDialog(
                                 style = TextStyle(
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = appPalette(isDark).onAccent,
                                 ),
                             )
                         }

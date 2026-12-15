@@ -50,10 +50,12 @@ fun DirectoryDropdownTextField(
         isExpanded = false
     }
 
-    val customSelectionColors = remember(isDark) {
+    val palette = appPalette(isDark)
+
+    val customSelectionColors = remember(palette) {
         TextSelectionColors(
-            handleColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF),
-            backgroundColor = (if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF)).copy(alpha = 0.3f),
+            handleColor = palette.accent,
+            backgroundColor = palette.accent.copy(alpha = 0.3f),
         )
     }
 
@@ -81,14 +83,7 @@ fun DirectoryDropdownTextField(
                         ExposedDropdownMenuDefaults.TrailingIcon(expanded = isExpanded)
                     }
                 },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF),
-                    unfocusedBorderColor = if (isDark) Color(0xFF455A64) else Color(0xFFB0BEC5),
-                    focusedLabelColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF),
-                    unfocusedLabelColor = if (isDark) Color(0xFF90CAF9) else Color(0xFF636E72),
-                    focusedTextColor = if (isDark) Color.White else Color(0xFF2D3436),
-                    unfocusedTextColor = if (isDark) Color.White else Color(0xFF2D3436),
-                ),
+                colors = outlinedFieldColors(palette),
             )
 
             if (allDirs.isNotEmpty()) {
@@ -102,7 +97,7 @@ fun DirectoryDropdownTextField(
                         .heightIn(max = 200.dp)
                         .shadow(8.dp, RoundedCornerShape(16.dp))
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (isDark) Color(0xFF1A232E) else Color.White),
+                        .background(palette.cardStrong),
                 ) {
                     allDirs.forEach { dir ->
                         DropdownMenuItem(
@@ -112,7 +107,7 @@ fun DirectoryDropdownTextField(
                                     style = TextStyle(
                                         fontSize = 12.5.sp,
                                         lineHeight = 15.sp,
-                                        color = if (isDark) Color.White else Color(0xFF2D3436),
+                                        color = palette.textPrimary,
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,

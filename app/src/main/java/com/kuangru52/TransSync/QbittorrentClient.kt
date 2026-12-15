@@ -58,6 +58,18 @@ interface QBittorrentApiService {
     @GET("api/v2/transfer/speedLimitsMode")
     fun getSpeedLimitsMode(): Call<String>
 
+    /** 服务器默认保存路径，用于给添加弹窗预填一个真实存在的目录。 */
+    @GET("api/v2/app/defaultSavePath")
+    fun getDefaultSavePath(): Call<String>
+
+    /**
+     * 增量主数据同步。qBittorrent 没有按路径查剩余空间的接口，
+     * 磁盘可用空间在 server_state.free_space_on_disk 里；
+     * 传上次的 rid 时服务端只回变化的部分，避免每次拖全量种子列表。
+     */
+    @GET("api/v2/sync/maindata")
+    fun getMainData(@Query("rid") rid: Int): Call<Map<String, Any>>
+
     @POST("api/v2/transfer/toggleSpeedLimitsMode")
     fun toggleSpeedLimitsMode(): Call<String>
 
@@ -180,10 +192,15 @@ interface QBittorrentApiService {
 object QBittorrentClient {
 
     private val clients = ConcurrentHashMap<String, QBittorrentApiService>()
+    private val serviceOrigins = ConcurrentHashMap<QBittorrentApiService, String>()
 
     fun clearCache() {
         clients.clear()
+        serviceOrigins.clear()
     }
+
+    /** 返回服务对应的规范化 origin（含 scheme/host/port 与结尾斜杠），用于隔离登录态。 */
+    fun originOf(service: QBittorrentApiService): String = serviceOrigins[service].orEmpty()
 
     // Cookie 按 origin 隔离，并遵循 OkHttp Cookie 的 domain/path/secure/expiry 匹配规则。
     private class InMemoryCookieJar : CookieJar {
@@ -220,7 +237,7 @@ object QBittorrentClient {
 
     fun getService(baseUrl: String): QBittorrentApiService {
         val cleanUrl = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
-        return clients.getOrPut(cleanUrl) {
+        val service = clients.getOrPut(cleanUrl) {
             // Use platform TLS validation. User-installed CA certificates are trusted by
             // network_security_config.xml; never silently accept arbitrary certificates.
             val okHttpClient = OkHttpClient.Builder()
@@ -237,7 +254,12 @@ object QBittorrentClient {
                         .header("Referer", referer)
                         .header("Origin", origin.toString().removeSuffix("/"))
                         .build()
-                    chain.proceed(updated)
+                    val response = chain.proceed(updated)
+                    // 会话失效（SID 过期或被 qB 封禁）时立刻作废登录态，下一次请求会重新登录。
+                    if ((response.code == 401) || (response.code == 403)) {
+                        QbitAuthenticatedRequest.invalidate(cleanUrl)
+                    }
+                    response
                 }
                 .connectTimeout(12, TimeUnit.SECONDS)
                 .readTimeout(15, TimeUnit.SECONDS)
@@ -252,6 +274,8 @@ object QBittorrentClient {
                 .build()
                 .create(QBittorrentApiService::class.java)
         }
+        serviceOrigins[service] = cleanUrl
+        return service
     }
 }
 
@@ -261,6 +285,17 @@ object QbitAuthenticatedRequest {
     private val pendingLock = Any()
     private val pendingAuthentications = mutableMapOf<String, MutableList<Pair<() -> Unit, (Throwable) -> Unit>>>()
 
+    /** 已建立的有效会话（按 origin + 账号隔离），避免每次轮询都重新登录。 */
+    private data class SessionKey(val origin: String, val user: String, val pass: String)
+
+    private const val SESSION_TTL_MS = 10 * 60 * 1000L
+    private val authenticatedUntil = ConcurrentHashMap<SessionKey, Long>()
+
+    /** SID 失效时调用：清掉该 origin 下的所有登录态，下一次请求会重新登录。 */
+    fun invalidate(origin: String) {
+        authenticatedUntil.keys.removeAll { it.origin == origin }
+    }
+
     fun authenticate(
         service: QBittorrentApiService,
         username: String,
@@ -269,6 +304,15 @@ object QbitAuthenticatedRequest {
         onFailure: (Throwable) -> Unit,
     ) {
         if (username.isBlank() && password.isBlank()) {
+            onAuthenticated()
+            return
+        }
+
+        // 会话仍有效时直接放行：qBittorrent 的 login 是真实请求，5 秒轮询下没有缓存
+        // 会变成每分钟几十次登录，既浪费往返也会让服务端日志/风控很难看。
+        val sessionKey = SessionKey(QBittorrentClient.originOf(service), username, password)
+        val validUntil = authenticatedUntil[sessionKey]
+        if ((validUntil != null) && (validUntil > System.currentTimeMillis())) {
             onAuthenticated()
             return
         }
@@ -288,6 +332,11 @@ object QbitAuthenticatedRequest {
         if (!shouldStartLogin) return
 
         fun complete(error: Throwable?) {
+            if (error == null) {
+                authenticatedUntil[sessionKey] = System.currentTimeMillis() + SESSION_TTL_MS
+            } else {
+                authenticatedUntil.remove(sessionKey)
+            }
             val callbacks = synchronized(pendingLock) {
                 pendingAuthentications.remove(key).orEmpty().toList()
             }

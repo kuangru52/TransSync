@@ -14,13 +14,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -47,34 +51,43 @@ fun TorrentItemCard(
     torrent: Torrent,
     isSelected: Boolean,
     isTrackerBlurEnabled: Boolean,
-    revealedTrackerNames: Set<String>,
+    isTrackerRevealed: (String) -> Boolean = { false },
+    isSelectionMode: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onToggleStatus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isDark = isSystemInDarkTheme()
+    val palette = appPalette(isDark)
     val isPaused = torrent.status == 0
+    // 标题洗化只跟名字有关，没必要每次重组都重新解析
+    val displayTitle = remember(torrent.name) { FormatUtils.formatTorrentTitle(torrent.name) }
 
     val statusColor = when {
-        (torrent.error != 0) || ((torrent.errorString.isNotEmpty()) && (!torrent.errorString.contains("none", ignoreCase = true))) -> Color(0xFFF44336)
-        ((torrent.status == 1) || (torrent.status == 2)) -> Color(0xFFF9A825)
-        torrent.status == 0 -> Color(0xFF737373)
-        torrent.percentDone >= 1.0 -> Color(0xFF43A047)
-        else -> Color(0xFF2196F3)
+        (torrent.error != 0) || ((torrent.errorString.isNotEmpty()) && (!torrent.errorString.contains("none", ignoreCase = true))) -> palette.statusError
+        ((torrent.status == 1) || (torrent.status == 2)) -> palette.statusVerifying
+        torrent.status == 0 -> palette.statusPaused
+        torrent.percentDone >= 1.0 -> palette.statusSeeding
+        else -> palette.statusDownloading
     }
 
-    val primaryTextColor = if (isDark) Color.White else Color(0xFF2D3436)
-    val secondaryTextColor = if (isDark) Color(0xFF9EABB8) else Color(0xFF636E72)
-    val cardBgColor = if (isSelected) {
-        if (isDark) Color(0xEB3F4348) else Color(0x4D2196F3)
-    } else {
-        if (isDark) Color(0x99141D26) else Color(0xA6FFFFFF)
-    }
-    val cardBorderColor = if (isDark) Color(0x3BFFFFFF) else Color(0x55E0E0E0)
+    val primaryTextColor = palette.textPrimary
+    val secondaryTextColor = palette.textSecondary
 
-    val tagBgColor = if (isDark) Color(0x99212D3B) else Color(0xB3F0F2F5)
-    val tagStrokeColor = if (isDark) Color(0x3BFFFFFF) else Color(0x55E0E0E0)
+    // 卡片底色按 Tracker 色系上色：同一个站点在侧边栏胶囊、卡片小标签、卡片底色上是一致的颜色。
+    // 只覆盖"这一张卡片"自己，壁纸透上来的透明度保持不变。
+    val trackerVisual = remember(torrent.trackerName, isDark) {
+        TrackerColors.of(torrent.trackerName, isDark)
+    }
+    val tintedCardBg = remember(torrent.trackerName, isDark, palette.card) {
+        TrackerColors.tintCard(palette.card, torrent.trackerName, isDark)
+    }
+    val tintedCardBorder = remember(torrent.trackerName, isDark, palette.border) {
+        TrackerColors.tintCardBorder(palette.border, torrent.trackerName, isDark)
+    }
+    val cardBgColor = if (isSelected) palette.cardSelected else tintedCardBg
+    val cardBorderColor = if (isSelected) palette.borderStrong else tintedCardBorder
 
     Surface(
         modifier = modifier
@@ -91,25 +104,35 @@ fun TorrentItemCard(
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 1. 左侧状态圆形按钮
-            val iconRes = if (isPaused) R.drawable.ic_play else R.drawable.ic_pause
-            val iconTint = if (isPaused) Color(0xFF737373) else Color(0xFF888888)
+            // 1. 左侧状态圆形按钮（多选模式下变成勾选指示，避免"选中了却看不出来"）
+            if (isSelectionMode) {
+                SelectionIndicator(
+                    isSelected = isSelected,
+                    accentColor = palette.accent,
+                    inactiveColor = palette.textTertiary,
+                ) {
+                    onClick()
+                }
+            } else {
+                val iconRes = if (isPaused) R.drawable.ic_play else R.drawable.ic_pause
+                val iconTint = trackerVisual.text
 
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(tagBgColor)
-                    .border(1.dp, tagStrokeColor, CircleShape)
-                    .clickable { onToggleStatus() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(id = iconRes),
-                    contentDescription = if (isPaused) "开始" else "暂停",
-                    tint = iconTint,
-                    modifier = Modifier.size(18.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(trackerVisual.fill)
+                        .border(1.dp, trackerVisual.border, CircleShape)
+                        .clickable { onToggleStatus() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(id = iconRes),
+                        contentDescription = if (isPaused) "开始" else "暂停",
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -120,7 +143,7 @@ fun TorrentItemCard(
             ) {
                 // 1) 种子标题 (在点号 '.' 处自然换行，保证 x265, WEB-DL, BluRay 词汇完整不拆断)
                 Text(
-                    text = FormatUtils.formatTorrentTitle(torrent.name),
+                    text = displayTitle,
                     style = TextStyle(
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
@@ -152,27 +175,14 @@ fun TorrentItemCard(
 
                     if (torrent.trackerName.isNotEmpty()) {
                         Spacer(modifier = Modifier.width(8.dp))
-                        val shouldBlur = isTrackerBlurEnabled && !revealedTrackerNames.contains(torrent.trackerName)
-                        Box(
-                            modifier = Modifier
-                                .height(18.dp)
-                                .clip(RoundedCornerShape(100.dp))
-                                .background(tagBgColor)
-                                .border(1.dp, tagStrokeColor, RoundedCornerShape(100.dp))
-                                .then(if (shouldBlur) Modifier.blur(6.dp) else Modifier)
-                                .padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = torrent.trackerName,
-                                style = TextStyle(
-                                    fontSize = 11.sp,
-                                    lineHeight = 11.sp,
-                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                    color = secondaryTextColor,
-                                ),
-                            )
-                        }
+                        // 隐私模式下的打码判断放在这个最内层组件里读取，
+                        // 这样展开/收起任意一个 tracker 只会让对应的小胶囊重组，不会牵动整张卡片。
+                        TrackerTag(
+                            name = torrent.trackerName,
+                            isTrackerBlurEnabled = isTrackerBlurEnabled,
+                            isRevealed = { isTrackerRevealed(torrent.trackerName) },
+                            visual = trackerVisual,
+                        )
                     }
 
                     HrTagCapsule(torrent = torrent, secondaryTextColor = secondaryTextColor)
@@ -196,7 +206,7 @@ fun TorrentItemCard(
                     Text(
                         text = torrent.errorString,
                         fontSize = 12.sp,
-                        color = Color(0xFFF44336),
+                        color = palette.statusError,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -250,6 +260,69 @@ fun TorrentItemCard(
 }
 
 /**
+ * 单个 Tracker 小胶囊：隐私模式下按需打码。
+ * isRevealed 只在最内层求值，避免一个 tracker 显形牵动整张卡片重组。
+ */
+@Composable
+private fun TrackerTag(
+    name: String,
+    isTrackerBlurEnabled: Boolean,
+    isRevealed: () -> Boolean,
+    visual: TrackerVisual,
+) {
+    val shouldBlur = isTrackerBlurEnabled && !isRevealed()
+
+    Box(
+        modifier = Modifier
+            .height(18.dp)
+            .clip(RoundedCornerShape(100.dp))
+            .background(visual.fill)
+            .border(1.dp, visual.border, RoundedCornerShape(100.dp))
+            .then(if (shouldBlur) Modifier.blur(6.dp) else Modifier)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = name,
+            style = TextStyle(
+                fontSize = 11.sp,
+                lineHeight = 11.sp,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                color = visual.text,
+            ),
+        )
+    }
+}
+
+/** 多选模式下左侧的勾选指示圆点 */
+@Composable
+private fun SelectionIndicator(
+    isSelected: Boolean,
+    accentColor: Color,
+    inactiveColor: Color,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(if (isSelected) accentColor else Color.Transparent)
+            .border(1.dp, if (isSelected) accentColor else inactiveColor, CircleShape)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isSelected) {
+            Icon(
+                imageVector = Icons.Filled.Check,
+                contentDescription = "已选中",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+/**
  * 水管挤压变粗节点样式的动态进度条组件：
  * - 左侧：较粗的实心激活水管 (3.5dp)
  * - 中间：被挤压变粗的膨胀节点 (15dp 高度，实心色块包裹纯白粗体百分比)
@@ -263,9 +336,10 @@ private fun WaterPipeProgressBar(
     isDark: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val palette = appPalette(isDark)
     val fraction = (progressPromille / 1000f).coerceIn(0f, 1f)
-    val inactiveColor = if (isDark) Color(0x33FFFFFF) else Color(0x22000000)
-    val percentText = String.format(Locale.US, "%.1f", progressPromille / 10f)
+    val inactiveColor = palette.trackInactive
+    val percentText = remember(progressPromille) { String.format(Locale.US, "%.1f", progressPromille / 10f) }
 
     Row(
         modifier = modifier
@@ -300,7 +374,7 @@ private fun WaterPipeProgressBar(
                     lineHeight = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
                     platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    color = Color.White,
+                    color = palette.onAccent,
                 ),
             )
         }
@@ -323,111 +397,90 @@ fun HrTagCapsule(
     torrent: Torrent,
     secondaryTextColor: Color,
 ) {
-    val hrLabel = torrent.labels?.find { it.startsWith("HR:") } ?: return
-    val hours = hrLabel.substringAfter("HR:").toDoubleOrNull() ?: 0.0
-    if (hours <= 0) return
+    // H&R 的存在性与剩余时长全部来自 TorrentCompletionRules，这里只负责显示
+    if (TorrentCompletionRules.requiredHours(torrent.labels) == null) return
 
     val isDark = isSystemInDarkTheme()
-    val hrBgColor = if (isDark) Color(0xFF1E334D) else Color(0xFFE3F2FD)
-    val hrStrokeColor = if (isDark) Color(0xFF294E6B) else Color(0xFFBBDEFB)
-    val hrTextColor = if (isDark) Color(0xFF4FA3F7) else Color(0xFF1976D2)
+    val palette = appPalette(isDark)
+    val hrBgColor = palette.accentSurface
+    val hrStrokeColor = palette.borderStrong
+    val hrTextColor = if (isDark) palette.accentSoft else palette.accent
 
     Spacer(modifier = Modifier.width(8.dp))
 
     if (torrent.percentDone < 1.0) {
-        Box(
-            modifier = Modifier
-                .height(18.dp)
-                .clip(RoundedCornerShape(100.dp))
-                .background(hrBgColor)
-                .border(1.dp, hrStrokeColor, RoundedCornerShape(100.dp))
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "H&R",
-                style = TextStyle(
-                    fontSize = 11.sp,
-                    lineHeight = 11.sp,
-                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    color = secondaryTextColor,
-                ),
-            )
-        }
+        HrCapsule(
+            text = "H&R",
+            textColor = secondaryTextColor,
+            bgColor = hrBgColor,
+            strokeColor = hrStrokeColor,
+            bold = false,
+        )
         return
     }
 
-    val doneDateMs = torrent.doneDate * 1000L
-    val currentTime = System.currentTimeMillis()
-    val totalRequiredMs = (hours * 3600 * 1000L).toLong()
-    val elapsedMs = currentTime - doneDateMs
-    val remainingMs = totalRequiredMs - elapsedMs
-    val bufferMs = 30 * 60 * 1000L
+    val remainingMs = TorrentCompletionRules.remainingMillis(torrent)
+        ?: return
+    val bufferMs = TorrentCompletionRules.GRACE_MILLIS
 
-    if (remainingMs <= -bufferMs) {
-        Icon(
+    when {
+        remainingMs <= -bufferMs -> Icon(
             painter = painterResource(id = R.drawable.ic_done),
-            contentDescription = "已核销",
+            contentDescription = stringResource(R.string.cd_hr_cleared),
             tint = Color.Unspecified,
             modifier = Modifier.size(18.dp),
         )
-    } else if (remainingMs > 0) {
-        val totalMins = remainingMs / (60 * 1000L)
-        val hrs = totalMins / 60
-        val mins = totalMins % 60
-        val text = if (hrs >= 24) {
-            val days = hrs / 24
-            val h = hrs % 24
-            "${days}d ${h}h"
-        } else {
-            "${hrs}h ${mins}m"
+
+        remainingMs > 0 -> {
+            val totalMins = remainingMs / (60 * 1000L)
+            val hrs = totalMins / 60
+            val mins = totalMins % 60
+            val text = if (hrs >= 24) {
+                val days = hrs / 24
+                val h = hrs % 24
+                "${days}d ${h}h"
+            } else {
+                "${hrs}h ${mins}m"
+            }
+            HrCapsule(text = text, textColor = hrTextColor, bgColor = hrBgColor, strokeColor = hrStrokeColor)
         }
-        Box(
-            modifier = Modifier
-                .height(18.dp)
-                .clip(RoundedCornerShape(100.dp))
-                .background(hrBgColor)
-                .border(1.dp, hrStrokeColor, RoundedCornerShape(100.dp))
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = text,
-                style = TextStyle(
-                    fontSize = 11.sp,
-                    lineHeight = 11.sp,
-                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    color = hrTextColor,
-                    fontWeight = FontWeight.Bold,
-                ),
-            )
+
+        else -> {
+            val totalSecs = (bufferMs + remainingMs).coerceAtLeast(0L) / 1000L
+            val text = String.format(Locale.US, "%02d:%02d", totalSecs / 60, totalSecs % 60)
+            HrCapsule(text = text, textColor = hrTextColor, bgColor = hrBgColor, strokeColor = hrStrokeColor)
         }
-    } else {
-        val remainingBufferMs = bufferMs + remainingMs
-        val totalSecs = remainingBufferMs.coerceAtLeast(0L) / 1000L
-        val mins = totalSecs / 60
-        val secs = totalSecs % 60
-        val text = String.format(Locale.US, "%02d:%02d", mins, secs)
-        Box(
-            modifier = Modifier
-                .height(18.dp)
-                .clip(RoundedCornerShape(100.dp))
-                .background(hrBgColor)
-                .border(1.dp, hrStrokeColor, RoundedCornerShape(100.dp))
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = text,
-                style = TextStyle(
-                    fontSize = 11.sp,
-                    lineHeight = 11.sp,
-                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    color = hrTextColor,
-                    fontWeight = FontWeight.Bold,
-                ),
-            )
-        }
+    }
+}
+
+/** H&R 胶囊的统一外观，三个分支原来各抄了一份同样的 Box + Text。 */
+@Composable
+private fun HrCapsule(
+    text: String,
+    textColor: Color,
+    bgColor: Color,
+    strokeColor: Color,
+    bold: Boolean = true,
+) {
+    Box(
+        modifier = Modifier
+            .height(18.dp)
+            .clip(RoundedCornerShape(100.dp))
+            .background(bgColor)
+            .border(1.dp, strokeColor, RoundedCornerShape(100.dp))
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = TextStyle(
+                fontSize = 11.sp,
+                lineHeight = 11.sp,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                color = textColor,
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            ),
+        )
     }
 }
 
@@ -454,7 +507,6 @@ fun TorrentItemCard_Downloading_Preview() {
                 ),
                 isSelected = false,
                 isTrackerBlurEnabled = false,
-                revealedTrackerNames = emptySet(),
                 onClick = {},
                 onLongClick = {},
                 onToggleStatus = {},
@@ -469,7 +521,7 @@ fun TorrentItemCard_Seeding_Preview() {
     MaterialTheme {
         Box(
             modifier = Modifier
-                .background(Color(0xFF161F29))
+                .background(Color(0xFF0E141D))
                 .padding(12.dp),
         ) {
             TorrentItemCard(
@@ -490,7 +542,6 @@ fun TorrentItemCard_Seeding_Preview() {
                 ),
                 isSelected = false,
                 isTrackerBlurEnabled = false,
-                revealedTrackerNames = emptySet(),
                 onClick = {},
                 onLongClick = {},
                 onToggleStatus = {},
@@ -520,7 +571,7 @@ fun TorrentItemCard_Selected_Preview() {
                 ),
                 isSelected = true,
                 isTrackerBlurEnabled = false,
-                revealedTrackerNames = emptySet(),
+                isSelectionMode = true,
                 onClick = {},
                 onLongClick = {},
                 onToggleStatus = {},

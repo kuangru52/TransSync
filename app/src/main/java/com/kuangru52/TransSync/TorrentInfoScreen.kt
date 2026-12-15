@@ -11,7 +11,13 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +42,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
@@ -66,6 +73,8 @@ fun TorrentInfoScreen(
     onRefresh: () -> Unit = {},
     backdropLayer: GraphicsLayer? = null,
     boxPositionInRoot: Offset = Offset.Zero,
+    errorMessage: String? = null,
+    isRefreshing: Boolean = false,
 ) {
     val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
@@ -78,40 +87,18 @@ fun TorrentInfoScreen(
     var showEditTrackersDialogState by remember { mutableStateOf(false) }
     var showSetHrDialogState by remember { mutableStateOf(false) }
 
-    val infoDialogSessionKey = remember(
-        showRenameDialogState,
-        showSetLocationDialogState,
-        showEditTrackersDialogState,
-        showSetHrDialogState,
-    ) {
-        java.util.UUID.randomUUID().toString()
-    }
-
-    val graphicsContext = LocalGraphicsContext.current
-    val infoBackdropLayer = remember(infoDialogSessionKey) {
-        graphicsContext.createGraphicsLayer()
-    }
-    DisposableEffect(infoDialogSessionKey) {
-        onDispose {
-            graphicsContext.releaseGraphicsLayer(infoBackdropLayer)
-        }
-    }
-
-    val infoView = LocalView.current
-    var infoViewLocation by remember { mutableStateOf(Offset.Zero) }
-
-    val cardBgColor = if (isDark) Color(0x99141D26) else Color(0xA6FFFFFF)
-    val cardBorderColor = if (isDark) Color(0x3BFFFFFF) else Color(0x55E0E0E0)
-    val primaryTextColor = if (isDark) Color.White else Color(0xFF2D3436)
-    val secondaryTextColor = if (isDark) Color(0xFF9EABB8) else Color(0xFF636E72)
-    val accentColor = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF)
+    val palette = appPalette(isDark)
+    val cardBgColor = palette.card
+    val primaryTextColor = palette.textPrimary
+    val secondaryTextColor = palette.textSecondary
+    val accentColor = palette.accent
 
     val copyToClipboard = { label: String, text: String ->
         if (text.isNotEmpty()) {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clip = android.content.ClipData.newPlainText(label, text)
             clipboard.setPrimaryClip(clip)
-            Toast.makeText(context, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.msg_copied), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -141,35 +128,69 @@ fun TorrentInfoScreen(
         torrent
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .onGloballyPositioned { coordinates ->
-                val loc = IntArray(2)
-                infoView.getLocationOnScreen(loc)
-                val offsetInWindow = coordinates.positionInWindow()
-                infoViewLocation = Offset(
-                    x = loc[0].toFloat() + offsetInWindow.x,
-                    y = loc[1].toFloat() + offsetInWindow.y,
-                )
-            }
-            .drawWithContent {
-                infoBackdropLayer.record {
-                    this@drawWithContent.drawContent()
-                }
-                drawContent()
-            },
-    ) {
+    // 信息页四张分组卡各用一套色系（湖蓝 / 青绿 / 玫紫 / 琥珀），按 Tracker 名轮转起点：
+    // 同一页必然四色不同，不同站点打开时排布又不一样。透明度沿用 palette.card，壁纸仍然透得上来。
+    val trackerTextColor = remember(isDark, activeTorrent?.trackerName) {
+        TrackerColors.of(activeTorrent?.trackerName.orEmpty(), isDark).text
+    }
+    val sectionTints = remember(isDark, activeTorrent?.trackerName) {
+        val key = activeTorrent?.trackerName.orEmpty()
+        List(4) { index ->
+            TrackerColors.sectionTint(palette.card, key, index, isDark) to
+                TrackerColors.sectionBorder(palette.border, key, index, isDark)
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
         if (activeTorrent == null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = accentColor)
+            if (errorMessage != null) {
+                // 首屏加载失败：给出原因和重试入口，而不是一直转圈
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = errorMessage,
+                            fontSize = 14.sp,
+                            color = secondaryTextColor,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(onClick = onRefresh) {
+                            Text(stringResource(R.string.action_retry))
+                        }
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = accentColor)
+                }
             }
         } else {
+            val pullState = rememberPullToRefreshState()
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
+                state = pullState,
+                indicator = {
+                    PullToRefreshDefaults.Indicator(
+                        state = pullState,
+                        isRefreshing = isRefreshing,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                        containerColor = cardBgColor,
+                        color = accentColor,
+                    )
+                },
+                modifier = Modifier.fillMaxSize(),
+            ) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -182,22 +203,38 @@ fun TorrentInfoScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        color = cardBgColor,
-                        border = BorderStroke(1.dp, cardBorderColor)
+                        color = sectionTints[0].first,
+                        border = BorderStroke(1.dp, sectionTints[0].second)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = FormatUtils.formatTorrentTitle(activeTorrent.name),
-                                style = TextStyle(
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = accentColor,
-                                    lineBreak = LineBreak.Paragraph
-                                ),
-                                modifier = Modifier.clickable {
-                                    isFileTreeExpanded = !isFileTreeExpanded
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { isFileTreeExpanded = !isFileTreeExpanded },
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Text(
+                                    text = FormatUtils.formatTorrentTitle(activeTorrent.name),
+                                    style = TextStyle(
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = primaryTextColor,
+                                        lineBreak = LineBreak.Paragraph
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                // 让"可展开文件树"这件事一眼可见，不然标题看着只是普通文字
+                                if (!activeTorrent.files.isNullOrEmpty()) {
+                                    Icon(
+                                        imageVector = if (isFileTreeExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                        contentDescription = if (isFileTreeExpanded) "收起文件列表" else "展开文件列表",
+                                        tint = secondaryTextColor,
+                                        modifier = Modifier
+                                            .padding(start = 4.dp)
+                                            .size(20.dp),
+                                    )
                                 }
-                            )
+                            }
 
                             if (isFileTreeExpanded && !activeTorrent.files.isNullOrEmpty()) {
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -216,18 +253,18 @@ fun TorrentInfoScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        color = cardBgColor,
-                        border = BorderStroke(1.dp, cardBorderColor)
+                        color = sectionTints[1].first,
+                        border = BorderStroke(1.dp, sectionTints[1].second)
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                InfoGridCell("总大小", FormatUtils.formatSize(activeTorrent.totalSize), secondaryTextColor, primaryTextColor, Modifier.weight(1f))
-                                InfoGridCell("分享率", String.format(Locale.US, "%.2f", activeTorrent.uploadRatio), secondaryTextColor, primaryTextColor, Modifier.weight(1f))
+                                InfoGridCell("总大小", FormatUtils.formatSize(activeTorrent.totalSize), secondaryTextColor, MetricColors.size(isDark), Modifier.weight(1f))
+                                InfoGridCell("分享率", String.format(Locale.US, "%.2f", activeTorrent.uploadRatio), secondaryTextColor, MetricColors.ratio(activeTorrent.uploadRatio.toFloat(), isDark), Modifier.weight(1f))
                             }
                             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                 val percent = (activeTorrent.percentDone * 100).toInt()
-                                InfoGridCell("已下载", "${FormatUtils.formatSize(activeTorrent.downloadedEver)} ($percent%)", secondaryTextColor, Color(0xFF2196F3), Modifier.weight(1f))
-                                InfoGridCell("已上传", FormatUtils.formatSize(activeTorrent.uploadedEver), secondaryTextColor, Color(0xFF43A047), Modifier.weight(1f))
+                                InfoGridCell("已下载", "${FormatUtils.formatSize(activeTorrent.downloadedEver)} ($percent%)", secondaryTextColor, palette.statusDownloading, Modifier.weight(1f))
+                                InfoGridCell("已上传", FormatUtils.formatSize(activeTorrent.uploadedEver), secondaryTextColor, palette.statusSeeding, Modifier.weight(1f))
                             }
                             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                 val trackerStat = activeTorrent.trackerStats?.firstOrNull { (it.hasScraped) || (it.seederCount > 0) || (it.leecherCount > 0) || (it.downloadCount > 0) }
@@ -243,14 +280,10 @@ fun TorrentInfoScreen(
                                     "-- / -- / --"
                                 }
 
-                                val seedSec = activeTorrent.secondsSeeding
-                                val days = seedSec / (24 * 3600)
-                                val hrs = (seedSec % (24 * 3600)) / 3600
-                                val mins = (seedSec % 3600) / 60
-                                val seedTimeText = if (seedSec > 0) "${days}d ${hrs}h ${mins}m" else "--"
+                                val seedTimeText = FormatUtils.formatDuration(activeTorrent.secondsSeeding)
 
-                                InfoGridCell("做种 / 下载 / 完成", swarmText, secondaryTextColor, primaryTextColor, Modifier.weight(1f))
-                                InfoGridCell("做种时间", seedTimeText, secondaryTextColor, primaryTextColor, Modifier.weight(1f))
+                                InfoGridCell("做种 / 下载 / 完成", swarmText, secondaryTextColor, MetricColors.swarm(isDark), Modifier.weight(1f))
+                                InfoGridCell("做种时间", seedTimeText, secondaryTextColor, MetricColors.duration(isDark), Modifier.weight(1f))
                             }
                         }
                     }
@@ -261,8 +294,8 @@ fun TorrentInfoScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        color = cardBgColor,
-                        border = BorderStroke(1.dp, cardBorderColor)
+                        color = sectionTints[2].first,
+                        border = BorderStroke(1.dp, sectionTints[2].second)
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             // 下载目录行
@@ -276,7 +309,7 @@ fun TorrentInfoScreen(
                                 Text(
                                     text = activeTorrent.downloadDir ?: "",
                                     fontSize = 13.sp,
-                                    color = primaryTextColor,
+                                    color = MetricColors.path(isDark),
                                     modifier = Modifier
                                         .weight(1f)
                                         .clickable { copyToClipboard("downloadDir", activeTorrent.downloadDir ?: "") }
@@ -330,7 +363,8 @@ fun TorrentInfoScreen(
                                     text = displayTrackerDomain,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = primaryTextColor,
+                                    // 域名用这个站点的专属色，和侧边栏胶囊、列表卡片是同一色系
+                                    color = trackerTextColor,
                                     lineHeight = 18.sp,
                                     modifier = Modifier
                                         .weight(1f)
@@ -366,11 +400,11 @@ fun TorrentInfoScreen(
                                         .padding(vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("错误信息", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE53935), modifier = Modifier.width(90.dp))
+                                    Text("错误信息", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.statusError, modifier = Modifier.width(90.dp))
                                     Text(
                                         text = activeTorrent.errorString,
                                         fontSize = 13.sp,
-                                        color = Color(0xFFE53935),
+                                        color = palette.statusError,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -384,37 +418,26 @@ fun TorrentInfoScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        color = cardBgColor,
-                        border = BorderStroke(1.dp, cardBorderColor)
+                        color = sectionTints[3].first,
+                        border = BorderStroke(1.dp, sectionTints[3].second)
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             val etaText = when {
                                 activeTorrent.percentDone >= 1.0 -> "已完成"
                                 activeTorrent.eta == null || activeTorrent.eta < 0L -> "未知"
                                 activeTorrent.eta == 0L -> "已完成"
-                                else -> {
-                                    val etaSec = activeTorrent.eta
-                                    val days = etaSec / (24 * 3600)
-                                    val hrs = (etaSec % (24 * 3600)) / 3600
-                                    val mins = (etaSec % 3600) / 60
-                                    val secs = etaSec % 60
-                                    when {
-                                        days > 0 -> "${days}d ${hrs}h ${mins}m"
-                                        hrs > 0 -> "${hrs}h ${mins}m ${secs}s"
-                                        mins > 0 -> "${mins}m ${secs}s"
-                                        else -> "${secs}s"
-                                    }
-                                }
+                                else -> FormatUtils.formatDuration(activeTorrent.eta, withSeconds = true)
                             }
 
-                            InfoRow("预计剩余", etaText, secondaryTextColor, if (activeTorrent.percentDone < 1.0 && (activeTorrent.eta ?: -1L) > 0L) Color(0xFF2196F3) else primaryTextColor)
-                            InfoRow("添加日期", FormatUtils.formatDate(activeTorrent.addedDate), secondaryTextColor, primaryTextColor)
-                            InfoRow("完成日期", if (activeTorrent.doneDate > 0) FormatUtils.formatDate(activeTorrent.doneDate) else "未完成", secondaryTextColor, primaryTextColor)
-                            InfoRow("最后活动", if (activeTorrent.activityDate > 0) FormatUtils.formatDate(activeTorrent.activityDate) else "未活动", secondaryTextColor, primaryTextColor)
+                            InfoRow("预计剩余", etaText, secondaryTextColor, if (activeTorrent.percentDone >= 1.0) palette.statusSeeding else if ((activeTorrent.eta ?: -1L) > 0L) MetricColors.duration(isDark) else primaryTextColor)
+                            InfoRow("添加日期", FormatUtils.formatDate(activeTorrent.addedDate), secondaryTextColor, MetricColors.date(isDark))
+                            InfoRow("完成日期", if (activeTorrent.doneDate > 0) FormatUtils.formatDate(activeTorrent.doneDate) else "未完成", secondaryTextColor, if (activeTorrent.doneDate > 0) MetricColors.date(isDark) else secondaryTextColor)
+                            InfoRow("最后活动", if (activeTorrent.activityDate > 0) FormatUtils.formatDate(activeTorrent.activityDate) else "未活动", secondaryTextColor, if (activeTorrent.activityDate > 0) MetricColors.date(isDark) else secondaryTextColor)
                         }
                     }
                 }
             }
+            } // PullToRefreshBox
         }
 
         // 1. 重命名统一弹窗
@@ -548,6 +571,7 @@ fun TorrentFileTreeView(
     var hoveredFileName by remember { mutableStateOf<String?>(null) }
     val haptic = LocalHapticFeedback.current
     val isDark = isSystemInDarkTheme()
+    val palette = appPalette(isDark)
 
     val flatNodes = remember(rootNodes, expandedPaths) {
         flattenTreeNodes(rootNodes, expandedPaths)
@@ -679,8 +703,8 @@ fun TorrentFileTreeView(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (isDark) Color(0xF51F2A38) else Color(0xF5FFFFFF),
-                            border = BorderStroke(1.dp, if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF)),
+                            color = palette.cardStrong,
+                            border = BorderStroke(1.dp, palette.border),
                             shadowElevation = 12.dp,
                             modifier = Modifier.fillMaxWidth(0.92f)
                         ) {
@@ -693,7 +717,7 @@ fun TorrentFileTreeView(
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_file_open),
                                     contentDescription = "全文件名",
-                                    tint = if (isDark) Color(0xFF1D88E3) else Color(0xFF00B0FF),
+                                    tint = palette.accent,
                                     modifier = Modifier
                                         .size(18.dp)
                                         .padding(end = 6.dp)
@@ -757,6 +781,7 @@ fun HrStatusInfoRow(
     secondaryTextColor: Color,
     primaryTextColor: Color
 ) {
+    val palette = appPalette()
     val hrLabel = torrent.labels?.find { it.startsWith("HR:") }
     val hours = if (hrLabel != null) (hrLabel.substringAfter("HR:").toDoubleOrNull() ?: 0.0) else 0.0
 
@@ -806,14 +831,14 @@ fun HrStatusInfoRow(
             text = statusText,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
-            color = if (isCompleted) Color(0xFF43A047) else (if (hours > 0.0) Color(0xFFFF9800) else primaryTextColor),
+            color = if (isCompleted) palette.statusSeeding else (if (hours > 0.0) palette.statusVerifying else palette.statusSeeding.copy(alpha = 0.85f)),
             modifier = Modifier.weight(1f)
         )
         if (isCompleted) {
             Icon(
                 painter = painterResource(id = R.drawable.ic_done),
                 contentDescription = "考核通过",
-                tint = Color(0xFF43A047),
+                tint = palette.statusSeeding,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -851,8 +876,8 @@ fun TorrentFileTreeView_Preview() {
                     TorrentFile(name = "Movies/Jumanji.mkv", length = 44000000000L, bytesCompleted = 22000000000L),
                     TorrentFile(name = "Movies/Subtitles/Chs.srt", length = 100000L, bytesCompleted = 100000L),
                 ),
-                primaryTextColor = Color(0xFF2D3436),
-                secondaryTextColor = Color(0xFF636E72),
+                primaryTextColor = appPalette(false).textPrimary,
+                secondaryTextColor = appPalette(false).textSecondary,
             )
         }
     }

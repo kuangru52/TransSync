@@ -26,17 +26,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-
-            <!-- 允许冷启动拉起自定义 Scheme: transsync://download?url=... -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="transsync" />
-            </intent-filter>
         </activity>
 
-        <!-- 外部浏览器分享磁力链/链接与种子文件的唯一接收 Activity (无需弹出二次选择菜单) -->
+        <!-- 外部浏览器分享磁力链/链接与种子文件的唯一接收 Activity (无需弹出二次选择菜单)
+             注意：transsync:// 深链只在这里声明一次。若同时也声明在 MainActivity 上，
+             系统会二选一（首次还会弹选择框），且深链 URI 会同时留在两条任务记录里，
+             导致冷启动/任务恢复时旧深链被重复消费。 -->
         <activity
             android:name=".TorrentListActivity"
             android:exported="true"

@@ -12,12 +12,12 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,11 +59,10 @@ fun TorrentDetailScreen(
     val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
     val scope = rememberCoroutineScope()
-    val pagerState = rememberPagerState(initialPage = 0) { 2 }
 
-    LaunchedEffect(pagerState.currentPage) {
-        onPageSelected(pagerState.currentPage)
-    }
+    // 只记录"落定"后的页码；拖动进度一律在绘制阶段读取，避免拖动时整页重组。
+    var currentPage by remember { mutableIntStateOf(0) }
+    LaunchedEffect(currentPage) { onPageSelected(currentPage) }
 
     var torrentInfoState by remember { mutableStateOf<Torrent?>(null) }
     var peersState by remember { mutableStateOf<List<Peer>>(emptyList()) }
@@ -71,14 +70,15 @@ fun TorrentDetailScreen(
 
     val isInspection = LocalInspectionMode.current
     val graphicsContext = LocalGraphicsContext.current
-    val backdropLayer = remember(torrentId, pagerState.currentPage, isInspection, graphicsContext) {
+    // 整个详情页只用一个离屏图层，页面切换不需要重建（重建一次就要新建并释放一个全屏 GraphicLayer）。
+    val backdropLayer = remember(torrentId, isInspection, graphicsContext) {
         if (!isInspection) {
             try {
                 graphicsContext.createGraphicsLayer()
             } catch (_: Exception) { null }
         } else null
     }
-    DisposableEffect(torrentId, pagerState.currentPage, isInspection) {
+    DisposableEffect(torrentId, isInspection) {
         onDispose {
             if (backdropLayer != null) {
                 try {
@@ -93,34 +93,46 @@ fun TorrentDetailScreen(
     // 详情网络请求统一交给 Repository；重新加载时取消上一轮详情及附属请求。
     val detailRepository = remember { TorrentDetailRepository() }
     var detailRequestHandle by remember { mutableStateOf<TorrentRepository.RequestHandle?>(null) }
+    var detailError by remember { mutableStateOf<String?>(null) }
+    var isDetailRefreshing by remember { mutableStateOf(false) }
+    var detailInFlight by remember { mutableStateOf(false) }
 
-    val fetchDetailData = {
-        if (torrentId != -1 || torrentHash.isNotBlank()) {
-            if (rpcUrl.isNotBlank()) {
-                detailRequestHandle?.cancel()
-                val (effUrl, effUser, effPass) = DialogUtils.getEffectiveCredentials(context, rpcUrl, user, pass)
-                detailRequestHandle = detailRepository.fetch(
-                    server = ServerManager.getActiveServer(context),
-                    rpcUrl = effUrl,
-                    username = effUser,
-                    password = effPass,
-                    torrentId = torrentId,
-                    torrentHash = torrentHash,
-                    callback = object : TorrentDetailRepository.Callback {
-                        override fun onUpdated(torrent: Torrent, peers: List<Peer>?) {
-                            torrentInfoState = torrent
-                            if (peers != null) peersState = peers
-                        }
+    // silent = true 表示自动轮询触发的静默刷新：不弹 Toast，也不把界面切回"加载中"。
+    fun loadDetail(silent: Boolean) {
+        if (torrentId == -1 && torrentHash.isBlank()) return
+        if (rpcUrl.isBlank()) return
+        // 上一轮还没回来就跳过这一拍，避免慢服务器被自己反复取消
+        if (silent && detailInFlight) return
+        detailRequestHandle?.cancel()
+        detailInFlight = true
+        if (!silent) isDetailRefreshing = true
+        val (effUrl, effUser, effPass) = DialogUtils.getEffectiveCredentials(context, rpcUrl, user, pass)
+        detailRequestHandle = detailRepository.fetch(
+            server = ServerManager.getActiveServer(context),
+            rpcUrl = effUrl,
+            username = effUser,
+            password = effPass,
+            torrentId = torrentId,
+            torrentHash = torrentHash,
+            callback = object : TorrentDetailRepository.Callback {
+                override fun onUpdated(torrent: Torrent, peers: List<Peer>?) {
+                    detailInFlight = false
+                    detailError = null
+                    isDetailRefreshing = false
+                    torrentInfoState = torrent
+                    if (peers != null) peersState = peers
+                }
 
-                        override fun onError(message: String) {
-                            if (message.isNotBlank()) {
-                                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    },
-                )
-            }
-        }
+                override fun onError(message: String) {
+                    detailInFlight = false
+                    isDetailRefreshing = false
+                    detailError = message.ifBlank { null }
+                    if (!silent && message.isNotBlank()) {
+                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+        )
     }
 
     DisposableEffect(rpcUrl, torrentId, torrentHash) {
@@ -145,7 +157,7 @@ fun TorrentDetailScreen(
                             isPeersRefreshing = false
                             if ((response.isSuccessful) || (response.code() == 200)) {
                                 android.widget.Toast.makeText(context, R.string.msg_reannounce_success, android.widget.Toast.LENGTH_SHORT).show()
-                                fetchDetailData()
+                                loadDetail(silent = false)
                             } else {
                                 android.widget.Toast.makeText(context, context.getString(R.string.msg_update_failed, response.code()), android.widget.Toast.LENGTH_SHORT).show()
                             }
@@ -171,7 +183,7 @@ fun TorrentDetailScreen(
                         isPeersRefreshing = false
                         if (response.isSuccessful) {
                             android.widget.Toast.makeText(context, R.string.msg_reannounce_success, android.widget.Toast.LENGTH_SHORT).show()
-                            fetchDetailData()
+                            loadDetail(silent = false)
                         } else {
                             android.widget.Toast.makeText(context, context.getString(R.string.msg_update_failed, response.code()), android.widget.Toast.LENGTH_SHORT).show()
                         }
@@ -189,15 +201,21 @@ fun TorrentDetailScreen(
         }
     }
 
+    // 首屏立即加载，之后每 5 秒静默轮询，避免详情页的速度/进度在打开后就冻住。
     LaunchedEffect(torrentId, torrentHash, rpcUrl) {
-        fetchDetailData()
+        loadDetail(silent = false)
+        while (true) {
+            kotlinx.coroutines.delay(5000.milliseconds)
+            loadDetail(silent = true)
+        }
     }
 
-    var recordTick by remember { mutableLongStateOf(0L) }
+    // 底图离屏录制只需要"够新鲜"：250ms 一次，且只在绘制阶段读 tick，不会触发重组。
+    var backdropTick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) {
-            kotlinx.coroutines.delay(16.milliseconds)
-            recordTick++
+            kotlinx.coroutines.delay(250.milliseconds)
+            backdropTick++
         }
     }
 
@@ -207,15 +225,21 @@ fun TorrentDetailScreen(
     val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
 
     val pageOffsetAnim = remember { Animatable(0f) }
-    val currentPage = if (pageOffsetAnim.value > screenWidthPx * 0.5f) 1 else 0
+    // 拖拽过程中的位移单独存一份 state：pointer 回调处在 restricted suspend 作用域里，
+    // 不能直接调用 Animatable.snapTo。原先每个移动事件都 launch 一个协程去 snap，
+    // 事件比帧还密时会堆积几十个协程抢同一个 Animatable。现在拖动只改这个值，
+    // 手指抬起时再一次性 snap + 动画收尾。
+    var dragPx by remember { mutableStateOf<Float?>(null) }
+    fun currentOffsetPx(): Float = dragPx ?: pageOffsetAnim.value
 
-    // 返回键监听：如果在节点页，按返回键先平滑滑回信息页；如果在信息页，直接退出详情页
-    BackHandler(enabled = pageOffsetAnim.value > 0f) {
+    // 返回键监听：在节点页按返回键先平滑滑回信息页，在信息页则直接退出详情页。
+    BackHandler(enabled = currentPage == 1) {
         scope.launch {
             pageOffsetAnim.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+                animationSpec = AppMotion.slide
             )
+            currentPage = 0
         }
     }
 
@@ -225,7 +249,7 @@ fun TorrentDetailScreen(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer {
-                val px = pageOffsetAnim.value
+                val px = currentOffsetPx()
                 translationX = if (px < 0f) -px else 0f
             }
             .pointerInput(Unit) {
@@ -266,22 +290,21 @@ fun TorrentDetailScreen(
                                     pointer.consume()
                                     val dragAmount = pointer.position.x - pointer.previousPosition.x
                                     lastDragAmount = dragAmount
-                                    val currentPx = pageOffsetAnim.value
+                                    val currentPx = currentOffsetPx()
                                     // 严格区分：在节点页时绝对限制在 0..screenWidthPx，绝不能向右滑动时超出 0 触发退出！
                                     // 只有在信息页(0)时，向右滑动才允许负数阻尼触发退出动画。
                                     val newOffset = if (currentPx > screenWidthPx * 0.5f) {
-                                        (pageOffsetAnim.value - dragAmount).coerceIn(0f, screenWidthPx)
+                                        (currentOffsetPx() - dragAmount).coerceIn(0f, screenWidthPx)
                                     } else {
-                                        (pageOffsetAnim.value - dragAmount).coerceIn(-screenWidthPx, screenWidthPx)
+                                        (currentOffsetPx() - dragAmount).coerceIn(-screenWidthPx, screenWidthPx)
                                     }
-                                    launch {
-                                        pageOffsetAnim.snapTo(newOffset)
-                                    }
+                                    // 拖动期间只更新 state，不起协程；收尾动画前再一次性 snap 到位。
+                                    dragPx = newOffset
                                 }
                             }
 
                             if (isHorizontalGesture) {
-                                val currentPx = pageOffsetAnim.value
+                                val currentPx = currentOffsetPx()
                                 val isCurrentlyPeers = currentPx > screenWidthPx * 0.5f
 
                                 val targetOffset = when {
@@ -296,12 +319,16 @@ fun TorrentDetailScreen(
                                 }
 
                                 launch {
+                                    dragPx?.let { pageOffsetAnim.snapTo(it) }
+                                    dragPx = null
                                     pageOffsetAnim.animateTo(
                                         targetValue = targetOffset,
-                                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+                                        animationSpec = AppMotion.slide
                                     )
                                     if (targetOffset == -screenWidthPx) {
                                         onBackClick()
+                                    } else {
+                                        currentPage = if (targetOffset == screenWidthPx) 1 else 0
                                     }
                                 }
                             }
@@ -310,10 +337,17 @@ fun TorrentDetailScreen(
                 }
             }
     ) {
-        if (pageOffsetAnim.value < 0f) {
-            val alpha = (-pageOffsetAnim.value / screenWidthPx).coerceIn(0f, 0.6f)
-            Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = alpha)))
-        }
+        // 返回侧滑时的变暗遮罩：透明度在绘制阶段算，避免每帧重组
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val px = currentOffsetPx()
+                    if (px < 0f) {
+                        drawRect(Color.Black, alpha = (-px / screenWidthPx).coerceIn(0f, 0.6f))
+                    }
+                }
+        )
 
         // 1. 被 backdropLayer 离屏录制的底图采样层 (包含全局唯一壁纸 + 信息页 + 节点页超宽画布)
         val detailView = LocalView.current
@@ -330,7 +364,8 @@ fun TorrentDetailScreen(
                     )
                 }
                 .drawWithContent {
-                    if (recordTick >= 0L && backdropLayer != null) {
+                    // 读一次 tick：每次节拍都会触发重绘，从而刷新离屏录制出来的底图
+                    if (backdropTick >= 0L && backdropLayer != null) {
                         try {
                             backdropLayer.record {
                                 this@drawWithContent.drawContent()
@@ -349,7 +384,7 @@ fun TorrentDetailScreen(
                     .fillMaxHeight()
                     .wrapContentWidth(align = Alignment.Start, unbounded = true)
                     .graphicsLayer {
-                        val px = pageOffsetAnim.value
+                        val px = currentOffsetPx()
                         translationX = if (px < 0f) 0f else -px
                     }
             ) {
@@ -368,7 +403,9 @@ fun TorrentDetailScreen(
                         pass = pass,
                         backdropLayer = backdropLayer,
                         boxPositionInRoot = detailViewLocation,
-                        onRefresh = { fetchDetailData() },
+                        errorMessage = detailError,
+                        isRefreshing = isDetailRefreshing,
+                        onRefresh = { loadDetail(silent = false) },
                     )
                 }
 
@@ -390,22 +427,20 @@ fun TorrentDetailScreen(
         }
 
         // 2. 顶层悬浮控制栏 (不在 backdropLayer 内部录制，彻底防止 RenderNode 递归绘制崩溃)
-        val backSwipeRatio = if (pageOffsetAnim.value < 0f) {
-            (-pageOffsetAnim.value / 120f).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-
         DetailTopBar(
             currentPage = currentPage,
-            backSwipeRatio = backSwipeRatio,
+            backSwipeRatio = {
+                val px = currentOffsetPx()
+                if (px < 0f) (-px / 120f).coerceIn(0f, 1f) else 0f
+            },
             backdropLayer = backdropLayer,
             onTabSelected = { index ->
                 scope.launch {
                     pageOffsetAnim.animateTo(
                         targetValue = if (index == 1) screenWidthPx else 0f,
-                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)
+                        animationSpec = AppMotion.slide
                     )
+                    currentPage = index
                 }
             },
             onBackClick = onBackClick,

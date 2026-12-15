@@ -50,7 +50,15 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, R.string.msg_notification_denied, Toast.LENGTH_LONG).show()
                 }
             }
-            requestPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            // 只在从未询问过且未授权时申请一次，避免每次冷启动都弹系统权限框。
+            val alreadyGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if ((!alreadyGranted) && (!SettingsManager.hasAskedNotificationPermission(this))) {
+                SettingsManager.setAskedNotificationPermission(this, true)
+                requestPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
 
         // ServerManager 会自动迁移旧版 auth 配置，并从 Keystore 加密存储中读取凭据。
@@ -64,8 +72,8 @@ class MainActivity : AppCompatActivity() {
         val externalUri = intent.data ?: IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
 
         // 如果不是编辑模式且有保存的凭据，直接跳转
-        if ((!isEditing) && (savedRpcUrl != null) && (savedUser != null) && (savedPass != null)) {
-            startTorrentList(savedRpcUrl, savedUser, savedPass, externalUri, sharedText)
+        if ((!isEditing) && savedServer != null && (!savedRpcUrl.isNullOrBlank())) {
+            startTorrentList(externalUri, sharedText)
             return
         }
 
@@ -130,11 +138,13 @@ class MainActivity : AppCompatActivity() {
         login(rpcUrl, user, pass, clientTypeInput)
     }
 
-    private fun startTorrentList(rpcUrl: String, user: String, pass: String, uri: Uri?, text: String?) {
+    /**
+     * 只把外部传入的种子数据交给列表页；RPC 地址与账号密码一律由下游页面自行从
+     * [ServerManager] 读取，避免明文密码进入 Intent extras（系统会把任务的启动
+     * Intent 落盘，等于绕开了 Keystore 加密）。
+     */
+    private fun startTorrentList(uri: Uri?, text: String?) {
         val nextIntent = Intent(this, TorrentListActivity::class.java).apply {
-            putExtra("rpcUrl", rpcUrl)
-            putExtra("user", user)
-            putExtra("pass", pass)
             data = uri
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TEXT, text)
@@ -143,17 +153,7 @@ class MainActivity : AppCompatActivity() {
         finish()
     }
 
-    @Suppress("DEPRECATION")
-    private fun setupStatusBar() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
-
-        val controller = WindowInsetsControllerCompat(window, window.decorView)
-        val isDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        controller.isAppearanceLightStatusBars = !isDark
-        controller.isAppearanceLightNavigationBars = !isDark
-    }
+    private fun setupStatusBar() = AppWindowUtils.applyEdgeToEdge(this)
 
     private fun login(rpcUrl: String, user: String, pass: String, clientType: String = ServerConfig.CLIENT_TRANSMISSION) {
         isLoggingInState = true
@@ -178,7 +178,7 @@ class MainActivity : AppCompatActivity() {
                             isLoggingInState = false
                             if ((response.isSuccessful) || (response.code() == 200)) {
                                 ServerManager.saveServer(this@MainActivity, serverConfig)
-                                startTorrentList(rpcUrl, user, pass, intent.data, intent.getStringExtra(Intent.EXTRA_TEXT))
+                                startTorrentList(intent.data, intent.getStringExtra(Intent.EXTRA_TEXT))
                             } else {
                                 Toast.makeText(this@MainActivity, getString(R.string.msg_login_failed, response.code()), Toast.LENGTH_SHORT).show()
                             }
@@ -205,7 +205,7 @@ class MainActivity : AppCompatActivity() {
                             isLoggingInState = false
                             if ((response.isSuccessful) || (response.code() == 409)) {
                                 ServerManager.saveServer(this@MainActivity, serverConfig)
-                                startTorrentList(rpcUrl, user, pass, intent.data, intent.getStringExtra(Intent.EXTRA_TEXT))
+                                startTorrentList(intent.data, intent.getStringExtra(Intent.EXTRA_TEXT))
                             } else {
                                 Toast.makeText(this@MainActivity, getString(R.string.msg_login_failed, response.code()), Toast.LENGTH_SHORT).show()
                             }

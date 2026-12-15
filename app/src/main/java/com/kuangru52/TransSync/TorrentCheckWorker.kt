@@ -168,8 +168,12 @@ class TorrentCheckWorker(
                 NotificationChannel(CHANNEL_ID, "Torrent Notifications", NotificationManager.IMPORTANCE_DEFAULT),
             )
         }
-        val intent = Intent(applicationContext, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        // 直接回到种子列表：MainActivity 是 standard 且启动后立即 finish，指向它会在
+        // 当前任务之上再压一个新实例，点一次通知就多一层列表页。
+        val intent = Intent(applicationContext, TorrentListActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
             applicationContext,
@@ -178,7 +182,7 @@ class TorrentCheckWorker(
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_transsync)
             .setContentTitle(title)
             .setContentText(content)
             .setStyle(NotificationCompat.BigTextStyle().bigText(content))

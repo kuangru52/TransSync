@@ -28,6 +28,24 @@ data class GlassParams(
  * 3. 隐私模式与开发者模式：管理隐藏种子敏感名称的隐私模式与连点开启的 Shader 调试开发者模式；
  * 4. 3D AGSL 玻璃参数：集中管理网速条、顶栏及弹窗卡片的折射、高度、模糊度与白点等 [GlassParams] 光学参数。
  */
+/** 液态玻璃参数归属的控件。存储键统一为 "<prefix>_<field>"，与历史版本完全兼容。 */
+enum class GlassTarget(val prefix: String) {
+    Speedbar("speedbar"),
+    Fab("fab"),
+    TopBar("topbar"),
+    Dialog("dialog"),
+}
+
+/** 各控件液态玻璃的出厂默认值：首次安装与"重置"按钮必须共用这一份，否则两者会不一致。 */
+object GlassDefaults {
+    fun of(target: GlassTarget, isDark: Boolean = false): GlassParams = when (target) {
+        GlassTarget.Speedbar -> GlassParams(-30f, 3f, 14f, 1.60f, 0f, 0.10f)
+        GlassTarget.Fab -> GlassParams(40f, 37f, 10f, 1.40f, 0.12f, 0.08f)
+        GlassTarget.TopBar -> GlassParams(if (isDark) -25f else 25f, 12f, 20f, 1.5f, 0.15f, 0.10f)
+        GlassTarget.Dialog -> GlassParams(-21f, 8f, 26f, 1.00f, 0f, 0f)
+    }
+}
+
 object SettingsManager {
 
     private const val PREFS_NAME = "settings_prefs"
@@ -35,7 +53,7 @@ object SettingsManager {
     private const val KEY_LANG = "app_language" // "system", "zh", "en"
     private const val KEY_PRIVACY = "privacy_mode"
     private const val KEY_PEER_GEO_ENABLED = "peer_geo_enabled"
-    private const val KEY_DEVELOPER_MODE = "developer_mode"
+    private const val KEY_NOTIFICATION_ASKED = "notification_permission_asked"
     private const val KEY_CUSTOM_TRACKERS = "custom_tracker_mappings"
 
     // 壁纸配置 Key
@@ -46,21 +64,7 @@ object SettingsManager {
     var wallpaperStateVersion by androidx.compose.runtime.mutableIntStateOf(0)
         private set
 
-    // 1. 底部网速条独立液态玻璃 Shader 参数 Key
-    private const val KEY_SPEEDBAR_REFRACTION = "speedbar_refraction"
-    private const val KEY_SPEEDBAR_HEIGHT = "speedbar_height"
-    private const val KEY_SPEEDBAR_BLUR = "speedbar_blur"
-    private const val KEY_SPEEDBAR_SATURATION = "speedbar_saturation"
-    private const val KEY_SPEEDBAR_CONTRAST = "speedbar_contrast"
-    private const val KEY_SPEEDBAR_WHITE_POINT = "speedbar_white_point"
-
-    // 2. 所有通用弹窗独立液态玻璃 Shader 参数 Key
-    private const val KEY_DIALOG_REFRACTION = "dialog_refraction"
-    private const val KEY_DIALOG_HEIGHT = "dialog_height"
-    private const val KEY_DIALOG_BLUR = "dialog_blur"
-    private const val KEY_DIALOG_SATURATION = "dialog_saturation"
-    private const val KEY_DIALOG_CONTRAST = "dialog_contrast"
-    private const val KEY_DIALOG_WHITE_POINT = "dialog_white_point"
+    // 液态玻璃参数不再逐个声明 Key：统一由 GlassTarget.prefix + 字段名拼出。
 
     fun getCustomTrackerMappings(context: Context): Map<String, String> {
         val jsonStr = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -129,315 +133,45 @@ object SettingsManager {
         if (!enabled) GeoIpService.clearCache()
     }
 
-    fun isDeveloperMode(context: Context): Boolean {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_DEVELOPER_MODE, false)
-    }
-
-    fun setDeveloperMode(context: Context, enabled: Boolean) {
+    /** 记录是否已经弹过通知权限申请，避免每次冷启动重复打扰。 */
+    fun hasAskedNotificationPermission(context: Context): Boolean =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putBoolean(KEY_DEVELOPER_MODE, enabled) }
-    }
+            .getBoolean(KEY_NOTIFICATION_ASKED, false)
 
-    // --- 底部网速条独立液态玻璃参数 Getter & Setter ---
-    private val _speedbarGlassParamsVersion = kotlinx.coroutines.flow.MutableStateFlow(0)
-    val speedbarGlassParamsVersion: kotlinx.coroutines.flow.StateFlow<Int> = _speedbarGlassParamsVersion
-
-    @Suppress("UNUSED_PARAMETER")
-    fun getSpeedbarRefraction(context: Context, isDark: Boolean): Float {
-        val defaultVal = -30f
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getFloat(KEY_SPEEDBAR_REFRACTION, defaultVal)
-    }
-
-    fun setSpeedbarRefraction(context: Context, value: Float) {
+    fun setAskedNotificationPermission(context: Context, asked: Boolean) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putFloat(KEY_SPEEDBAR_REFRACTION, value) }
-        _speedbarGlassParamsVersion.value++
+            .edit { putBoolean(KEY_NOTIFICATION_ASKED, asked) }
     }
 
-    @Suppress("UNUSED_PARAMETER")
-    fun getSpeedbarHeight(context: Context, isDark: Boolean): Float {
-        val defaultVal = 3f
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getFloat(KEY_SPEEDBAR_HEIGHT, defaultVal)
-    }
+    // --- 液态玻璃光学参数：4 个控件共用一套读写实现 ---
+    // 旧版本是 6 个字段 × 4 个控件 = 24 个 getter + 24 个 setter，改一个默认值要动四处，
+    // 而且同一份数据存在两套读法（getFabRefraction 与 getFabGlassParams 的默认值各自维护）。
+    // 现在统一走 GlassTarget + GlassDefaults，键名仍是 "<prefix>_<field>"，历史数据不受影响。
 
-    fun setSpeedbarHeight(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putFloat(KEY_SPEEDBAR_HEIGHT, value) }
-        _speedbarGlassParamsVersion.value++
-    }
+    // 现在只有读取方：调参 UI 已移除，运行期不再写这些键，默认值以 GlassDefaults 为准。
 
-    @Suppress("UNUSED_PARAMETER")
-    fun getSpeedbarBlur(context: Context, isDark: Boolean): Float {
-        val defaultVal = 14f
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getFloat(KEY_SPEEDBAR_BLUR, defaultVal)
-    }
+    private fun glassKey(target: GlassTarget, field: String) = "${target.prefix}_$field"
 
-    fun setSpeedbarBlur(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putFloat(KEY_SPEEDBAR_BLUR, value) }
-        _speedbarGlassParamsVersion.value++
-    }
-
-    @Suppress("UNUSED_PARAMETER")
-    fun getSpeedbarSaturation(context: Context, isDark: Boolean): Float {
-        val defaultVal = 1.60f
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getFloat(KEY_SPEEDBAR_SATURATION, defaultVal)
-    }
-
-    fun setSpeedbarSaturation(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putFloat(KEY_SPEEDBAR_SATURATION, value) }
-        _speedbarGlassParamsVersion.value++
-    }
-
-    @Suppress("UNUSED_PARAMETER")
-    fun getSpeedbarContrast(context: Context, isDark: Boolean): Float {
-        val defaultVal = 0.0f
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getFloat(KEY_SPEEDBAR_CONTRAST, defaultVal)
-    }
-
-    fun setSpeedbarContrast(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putFloat(KEY_SPEEDBAR_CONTRAST, value) }
-        _speedbarGlassParamsVersion.value++
-    }
-
-    @Suppress("UNUSED_PARAMETER")
-    fun getSpeedbarWhitePoint(context: Context, isDark: Boolean): Float {
-        val defaultVal = 0.10f
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getFloat(KEY_SPEEDBAR_WHITE_POINT, defaultVal)
-    }
-
-    fun setSpeedbarWhitePoint(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putFloat(KEY_SPEEDBAR_WHITE_POINT, value) }
-        _speedbarGlassParamsVersion.value++
-    }
-
-    // --- FAB 按钮独立液态玻璃参数 ---
-    private const val KEY_FAB_REFRACTION = "fab_refraction"
-    private const val KEY_FAB_HEIGHT = "fab_height"
-    private const val KEY_FAB_BLUR = "fab_blur"
-    private const val KEY_FAB_SATURATION = "fab_saturation"
-    private const val KEY_FAB_CONTRAST = "fab_contrast"
-    private const val KEY_FAB_WHITE_POINT = "fab_white_point"
-
-    fun getFabRefraction(context: Context): Float =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getFloat(KEY_FAB_REFRACTION, 40f)
-
-    fun setFabRefraction(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit { putFloat(KEY_FAB_REFRACTION, value) }
-    }
-
-    fun getFabHeight(context: Context): Float =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getFloat(KEY_FAB_HEIGHT, 37f)
-
-    fun setFabHeight(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit { putFloat(KEY_FAB_HEIGHT, value) }
-    }
-
-    fun getFabBlur(context: Context): Float =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getFloat(KEY_FAB_BLUR, 10f)
-
-    fun setFabBlur(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit { putFloat(KEY_FAB_BLUR, value) }
-    }
-
-    fun getFabSaturation(context: Context): Float =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getFloat(KEY_FAB_SATURATION, 1.40f)
-
-    fun setFabSaturation(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit { putFloat(KEY_FAB_SATURATION, value) }
-    }
-
-    fun getFabContrast(context: Context): Float =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getFloat(KEY_FAB_CONTRAST, 0.12f)
-
-    fun setFabContrast(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit { putFloat(KEY_FAB_CONTRAST, value) }
-    }
-
-    fun getFabWhitePoint(context: Context): Float =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getFloat(KEY_FAB_WHITE_POINT, 0.08f)
-
-    fun setFabWhitePoint(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit { putFloat(KEY_FAB_WHITE_POINT, value) }
-    }
-
-    // --- 全局 GlassParams 数据类集中管理 ---
-    @Suppress("unused")
-    fun getSpeedbarGlassParams(context: Context, isDark: Boolean): GlassParams {
-        return GlassParams(
-            refraction = getSpeedbarRefraction(context, isDark),
-            refractionHeight = getSpeedbarHeight(context, isDark),
-            blurRadius = getSpeedbarBlur(context, isDark),
-            saturationBoost = getSpeedbarSaturation(context, isDark),
-            contrast = getSpeedbarContrast(context, isDark),
-            whitePoint = getSpeedbarWhitePoint(context, isDark),
-        )
-    }
-
-    @Suppress("unused")
-    fun saveSpeedbarGlassParams(context: Context, params: GlassParams) {
-        setSpeedbarRefraction(context, params.refraction)
-        setSpeedbarHeight(context, params.refractionHeight)
-        setSpeedbarBlur(context, params.blurRadius)
-        setSpeedbarSaturation(context, params.saturationBoost)
-        setSpeedbarContrast(context, params.contrast)
-        setSpeedbarWhitePoint(context, params.whitePoint)
-        _speedbarGlassParamsVersion.value++
-    }
-
-    private const val KEY_TOPBAR_REFRACTION = "topbar_refraction"
-    private const val KEY_TOPBAR_HEIGHT = "topbar_height"
-    private const val KEY_TOPBAR_BLUR = "topbar_blur"
-    private const val KEY_TOPBAR_SATURATION = "topbar_saturation"
-    private const val KEY_TOPBAR_CONTRAST = "topbar_contrast"
-    private const val KEY_TOPBAR_WHITE_POINT = "topbar_white_point"
-
-    fun getTopBarGlassParams(context: Context, isDark: Boolean): GlassParams {
-        val defRefraction = if (isDark) -25f else 25f
-        val defHeight = 12f
-        val defBlur = 20f
-        val defSat = 1.5f
-        val defContrast = 0.15f
-        val defWhite = 0.10f
+    fun getGlass(context: Context, target: GlassTarget, isDark: Boolean = false): GlassParams {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val def = GlassDefaults.of(target, isDark)
         return GlassParams(
-            refraction = prefs.getFloat(KEY_TOPBAR_REFRACTION, defRefraction),
-            refractionHeight = prefs.getFloat(KEY_TOPBAR_HEIGHT, defHeight),
-            blurRadius = prefs.getFloat(KEY_TOPBAR_BLUR, defBlur),
-            saturationBoost = prefs.getFloat(KEY_TOPBAR_SATURATION, defSat),
-            contrast = prefs.getFloat(KEY_TOPBAR_CONTRAST, defContrast),
-            whitePoint = prefs.getFloat(KEY_TOPBAR_WHITE_POINT, defWhite),
+            refraction = prefs.getFloat(glassKey(target, "refraction"), def.refraction),
+            refractionHeight = prefs.getFloat(glassKey(target, "height"), def.refractionHeight),
+            blurRadius = prefs.getFloat(glassKey(target, "blur"), def.blurRadius),
+            saturationBoost = prefs.getFloat(glassKey(target, "saturation"), def.saturationBoost),
+            contrast = prefs.getFloat(glassKey(target, "contrast"), def.contrast),
+            whitePoint = prefs.getFloat(glassKey(target, "white_point"), def.whitePoint),
         )
     }
 
-    private val _topBarGlassParamsVersion = kotlinx.coroutines.flow.MutableStateFlow(0)
-    val topBarGlassParamsVersion: kotlinx.coroutines.flow.StateFlow<Int> = _topBarGlassParamsVersion
+    // --- 兼容旧调用点的一行包装 ---
+    fun getTopBarGlassParams(context: Context, isDark: Boolean): GlassParams =
+        getGlass(context, GlassTarget.TopBar, isDark)
 
-    fun saveTopBarGlassParams(context: Context, params: GlassParams) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-            putFloat(KEY_TOPBAR_REFRACTION, params.refraction)
-            putFloat(KEY_TOPBAR_HEIGHT, params.refractionHeight)
-            putFloat(KEY_TOPBAR_BLUR, params.blurRadius)
-            putFloat(KEY_TOPBAR_SATURATION, params.saturationBoost)
-            putFloat(KEY_TOPBAR_CONTRAST, params.contrast)
-            putFloat(KEY_TOPBAR_WHITE_POINT, params.whitePoint)
-        }
-        _topBarGlassParamsVersion.value++
-    }
+    fun getDialogGlassParams(context: Context, isDark: Boolean): GlassParams =
+        getGlass(context, GlassTarget.Dialog, isDark)
 
-    private val _dialogGlassParamsVersion = kotlinx.coroutines.flow.MutableStateFlow(0)
-    val dialogGlassParamsVersion: kotlinx.coroutines.flow.StateFlow<Int> = _dialogGlassParamsVersion
-
-    @Suppress("unused")
-    fun getDialogGlassParams(context: Context, isDark: Boolean): GlassParams {
-        return GlassParams(
-            refraction = getDialogRefraction(context, isDark),
-            refractionHeight = getDialogHeight(context, isDark),
-            blurRadius = getDialogBlur(context, isDark),
-            saturationBoost = getDialogSaturation(context, isDark),
-            contrast = getDialogContrast(context, isDark),
-            whitePoint = getDialogWhitePoint(context, isDark),
-        )
-    }
-
-    @Suppress("unused")
-    fun saveDialogGlassParams(context: Context, params: GlassParams) {
-        setDialogRefraction(context, params.refraction)
-        setDialogHeight(context, params.refractionHeight)
-        setDialogBlur(context, params.blurRadius)
-        setDialogSaturation(context, params.saturationBoost)
-        setDialogContrast(context, params.contrast)
-        setDialogWhitePoint(context, params.whitePoint)
-        _dialogGlassParamsVersion.value++
-    }
-
-    @Suppress("UNUSED_PARAMETER")
-    fun getDialogRefraction(context: Context, isDark: Boolean): Float {
-        val defaultVal = -21f
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getFloat(KEY_DIALOG_REFRACTION, defaultVal)
-    }
-
-    fun setDialogRefraction(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putFloat(KEY_DIALOG_REFRACTION, value) }
-        _dialogGlassParamsVersion.value++
-    }
-
-    @Suppress("UNUSED_PARAMETER")
-    fun getDialogHeight(context: Context, isDark: Boolean): Float {
-        val defaultVal = 8f
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getFloat(KEY_DIALOG_HEIGHT, defaultVal)
-    }
-
-    fun setDialogHeight(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putFloat(KEY_DIALOG_HEIGHT, value) }
-        _dialogGlassParamsVersion.value++
-    }
-
-    @Suppress("UNUSED_PARAMETER")
-    fun getDialogBlur(context: Context, isDark: Boolean): Float {
-        val defaultVal = 26f
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getFloat(KEY_DIALOG_BLUR, defaultVal)
-    }
-
-    fun setDialogBlur(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putFloat(KEY_DIALOG_BLUR, value) }
-        _dialogGlassParamsVersion.value++
-    }
-
-    @Suppress("UNUSED_PARAMETER")
-    fun getDialogSaturation(context: Context, isDark: Boolean): Float {
-        val defaultVal = 1.00f
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getFloat(KEY_DIALOG_SATURATION, defaultVal)
-    }
-
-    fun setDialogSaturation(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putFloat(KEY_DIALOG_SATURATION, value) }
-        _dialogGlassParamsVersion.value++
-    }
-
-    @Suppress("UNUSED_PARAMETER")
-    fun getDialogContrast(context: Context, isDark: Boolean): Float {
-        val defaultVal = 0.00f
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getFloat(KEY_DIALOG_CONTRAST, defaultVal)
-    }
-
-    fun setDialogContrast(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putFloat(KEY_DIALOG_CONTRAST, value) }
-        _dialogGlassParamsVersion.value++
-    }
-
-    @Suppress("UNUSED_PARAMETER")
-    fun getDialogWhitePoint(context: Context, isDark: Boolean): Float {
-        val defaultVal = 0.00f
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getFloat(KEY_DIALOG_WHITE_POINT, defaultVal)
-    }
-
-    fun setDialogWhitePoint(context: Context, value: Float) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit { putFloat(KEY_DIALOG_WHITE_POINT, value) }
-        _dialogGlassParamsVersion.value++
-    }
 
     fun getWallpaperMode(context: Context): String {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

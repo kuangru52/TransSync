@@ -38,8 +38,31 @@ object FormatUtils {
 
     fun formatDate(epochSeconds: Long): String {
         if (epochSeconds <= 0) return "--"
-        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
-        return sdf.format(java.util.Date(epochSeconds * 1000L))
+        return dateFormatter.get()?.format(java.util.Date(epochSeconds * 1000L)) ?: "--"
+    }
+
+    // SimpleDateFormat 不是线程安全的，又不能每次调用都新建（列表里会被反复调用）
+    private val dateFormatter = object : ThreadLocal<java.text.SimpleDateFormat>() {
+        override fun initialValue() = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+    }
+
+    /**
+     * 秒 → 人类可读时长。详情页里"做种时间"和"预计剩余"原来是两份几乎一样的除法和拼串。
+     *
+     * @param withSeconds 短时长是否带秒（ETA 需要精确到秒，做种时间不需要）
+     */
+    fun formatDuration(seconds: Long, withSeconds: Boolean = false): String {
+        if (seconds <= 0) return "--"
+        val days = seconds / 86_400
+        val hours = (seconds % 86_400) / 3_600
+        val minutes = (seconds % 3_600) / 60
+        val secs = seconds % 60
+        return when {
+            days > 0 -> "${days}d ${hours}h ${minutes}m"
+            hours > 0 -> if (withSeconds) "${hours}h ${minutes}m ${secs}s" else "${hours}h ${minutes}m"
+            minutes > 0 -> if (withSeconds) "${minutes}m ${secs}s" else "${minutes}m"
+            else -> if (withSeconds) "${secs}s" else "${minutes}m"
+        }
     }
 
     /**

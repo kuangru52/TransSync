@@ -43,9 +43,22 @@ internal object CredentialCipher {
 
     fun isEncrypted(value: String): Boolean = value.startsWith(PREFIX)
 
+    // Keystore 每次 load 都有几毫秒开销，而凭据在轮询里被反复读取，缓存一下密钥实例。
+    @Volatile
+    private var cachedKey: SecretKey? = null
+
+    /** 密钥被删除后必须调用，否则会继续用已失效的缓存密钥。 */
+    fun clearKeyCache() {
+        cachedKey = null
+    }
+
     private fun getOrCreateKey(): SecretKey {
+        cachedKey?.let { return it }
         val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let {
+            cachedKey = it
+            return it
+        }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEY_STORE)
         generator.init(
             KeyGenParameterSpec.Builder(
@@ -58,6 +71,6 @@ internal object CredentialCipher {
                 .setKeySize(256)
                 .build(),
         )
-        return generator.generateKey()
+        return generator.generateKey().also { cachedKey = it }
     }
 }

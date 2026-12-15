@@ -14,6 +14,7 @@ import retrofit2.Callback
 import retrofit2.Response
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -26,6 +27,30 @@ import java.util.concurrent.atomic.AtomicLong
  * 3. 批处理动作：提供种子开始/暂停/删除/重命名/修改保存路径/校验数据/重新汇报等全量批处理函数。
  */
 class TorrentListViewModel(application: Application) : AndroidViewModel(application) {
+
+    companion object {
+        private const val BASE_POLL_DELAY_MS = 5_000L
+        private const val MAX_POLL_DELAY_MS = 60_000L
+    }
+
+    /**
+     * 页面/弹窗传进来的服务器地址与账号可能是空串（表示"用当前活动的那个"）。
+     * 这里做唯一的回落，8 个 RPC 方法原来各自抄了一模一样的四行。
+     */
+    private data class ResolvedCredentials(val server: ServerConfig?, val url: String, val user: String, val pass: String)
+
+    private fun resolveCredentials(rpcUrl: String, user: String, pass: String): ResolvedCredentials {
+        val server = ServerManager.getActiveServer(getApplication())
+        return ResolvedCredentials(
+            server = server,
+            url = rpcUrl.ifEmpty { server?.rpcUrl ?: "" },
+            user = user.ifEmpty { server?.user ?: "" },
+            pass = pass.ifEmpty { server?.pass ?: "" },
+        )
+    }
+
+    // 上一次已经提示过的错误：同样的错误不重复弹 Toast（断网时每轮都弹一次很吵）
+    private var lastNotifiedError: String? = null
 
     private val _torrents = MutableLiveData<List<Torrent>>(emptyList())
     val torrents: LiveData<List<Torrent>> = _torrents
@@ -70,6 +95,15 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
     private var currentFilter: String = "All"
     private var searchQuery: String = ""
 
+    /** 供界面区分"当前筛选没匹配到"和"服务器上真的没有任务" */
+    val currentFilterForUi: String get() = currentFilter
+    val currentSearchQuery: String get() = searchQuery
+
+    /** 轮询间隔：正常 5 秒；连续失败时指数退避，避免慢服务器/断网时每 5 秒重试一次还弹一次 Toast。 */
+    @Volatile
+    var pollDelayMs: Long = BASE_POLL_DELAY_MS
+        private set
+
     // 每次刷新递增版本号：旧服务器/旧刷新请求即使晚返回，也不能覆盖新状态。
     private val refreshGeneration = AtomicLong(0L)
     private val torrentRepository = TorrentRepository()
@@ -95,10 +129,6 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
         refreshGeneration.get() == generation
 
     private fun normalizeServerUrl(url: String): String = url.trim().trimEnd('/').lowercase(Locale.ROOT)
-
-    @Volatile private var savedRpcUrl: String = ""
-    @Volatile private var savedUser: String = ""
-    @Volatile private var savedPass: String = ""
 
     @Suppress("unused")
     fun toggleTrackerBlur() {
@@ -193,7 +223,6 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
         if (!serverChanged && (_isLoading.value == true || processingJob?.isActive == true)) return
 
         val generation = beginRefresh()
-        _refreshError.value = null
         _isLoading.value = true
 
         torrentsRefreshRequest = torrentRepository.fetchTorrents(
@@ -204,6 +233,10 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
                 override fun onSuccess(result: TorrentRepository.TorrentListResult) {
                     if (!isCurrentRefresh(generation)) return
                     _isLoading.postValue(false)
+                    // 恢复：清掉错误、退出退避，界面也能从"加载失败"切回正常空列表
+                    lastNotifiedError = null
+                    pollDelayMs = BASE_POLL_DELAY_MS
+                    if (_refreshError.value != null) _refreshError.postValue(null)
                     processTorrentsAsync(result.torrents, generation)
                     if (activeServer.clientType == ServerConfig.CLIENT_TRANSMISSION) {
                         updateFreeSpace(
@@ -211,6 +244,9 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
                             result.torrents.firstOrNull()?.downloadDir,
                         )
                         checkAltSpeedStatus(effectiveUrl, effectiveUser, effectivePass, generation)
+                    } else if (activeServer.clientType == ServerConfig.CLIENT_QBITTORRENT) {
+                        cacheQbittorrentDefaultDir(effectiveUrl, effectiveUser, effectivePass)
+                        updateFreeSpace(effectiveUrl, effectiveUser, effectivePass, generation)
                     }
                 }
 
@@ -223,7 +259,13 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
                 override fun onError(message: String) {
                     if (!isCurrentRefresh(generation)) return
                     _isLoading.postValue(false)
-                    _refreshError.postValue(message)
+                    // 失败退避：5s -> 10s -> 20s -> 40s -> 60s，避免断网时每 5 秒重试一次
+                    pollDelayMs = (pollDelayMs * 2).coerceAtMost(MAX_POLL_DELAY_MS)
+                    // 同一条错误只提示一次，界面上的错误态仍然保持
+                    if (message != lastNotifiedError) {
+                        lastNotifiedError = message
+                        _refreshError.postValue(message)
+                    }
                 }
             },
         )
@@ -264,8 +306,6 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
 
                 torrent.displayProgress = if ((torrent.status == 1) || (torrent.status == 2))
                     (torrent.recheckProgress * 1000).toInt() else (torrent.percentDone * 1000).toInt()
-
-                torrent.displayStatusText = ""
 
                 val sizeStr = FormatUtils.formatSize(torrent.totalSize)
                 torrent.displaySize = if (torrent.percentDone >= 1.0) sizeStr else "${FormatUtils.formatSize(torrent.downloadedEver)} / $sizeStr"
@@ -359,6 +399,43 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
         _torrents.value = filtered
     }
 
+    private var lastQbDefaultDirSync = 0L
+
+    /**
+     * qBittorrent 没有 session-get，默认保存路径要单独问 [QBittorrentApiService.getDefaultSavePath]。
+     * 结果按服务器缓存下来，供添加弹窗预填，顺带避免每个轮询周期都多发一次请求。
+     */
+    private fun cacheQbittorrentDefaultDir(rpcUrl: String, user: String, pass: String) {
+        if (rpcUrl.isBlank()) return
+        val now = System.currentTimeMillis()
+        if ((DownloadDirManager.getDefaultDir(getApplication()) != null) &&
+            (now - lastQbDefaultDirSync < TimeUnit.MINUTES.toMillis(10))
+        ) {
+            return
+        }
+        lastQbDefaultDirSync = now
+        val service = QBittorrentClient.getService(rpcUrl)
+        QbitAuthenticatedRequest.authenticate(
+            service, user, pass,
+            onAuthenticated = {
+                service.getDefaultSavePath().enqueue(object : Callback<String> {
+                    override fun onResponse(call: Call<String>, response: Response<String>) {
+                        val dir = response.body()?.trim().orEmpty()
+                        if (response.isSuccessful && dir.startsWith("/")) {
+                            DownloadDirManager.saveDefaultDir(getApplication(), dir)
+                        }
+                    }
+
+                    override fun onFailure(call: Call<String>, t: Throwable) {}
+                })
+            },
+            onFailure = {},
+        )
+    }
+
+    private var lastQbFreeSpaceSync = 0L
+    private val qbFreeSpaceIntervalMs = 15 * 1000L
+
     private fun updateFreeSpace(
         rpcUrl: String,
         user: String,
@@ -367,7 +444,9 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
         responseDownloadDir: String? = null,
     ) {
         val activeServer = ServerManager.getActiveServer(getApplication()) ?: return
-        if (activeServer.clientType != ServerConfig.CLIENT_TRANSMISSION) {
+        val isTransmission = activeServer.clientType == ServerConfig.CLIENT_TRANSMISSION
+        val isQbittorrent = activeServer.clientType == ServerConfig.CLIENT_QBITTORRENT
+        if ((!isTransmission) && (!isQbittorrent)) {
             freeSpaceRequest?.cancel()
             freeSpaceRequest = null
             _freeSpace.postValue("--")
@@ -375,25 +454,44 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
         }
         val effectiveUrl = rpcUrl.ifBlank { activeServer.rpcUrl }
         if (effectiveUrl.isBlank()) return
-        val downloadDir = responseDownloadDir ?: allTorrentsRaw.firstOrNull()?.downloadDir ?: "/downloads"
+
+        // qBittorrent 的可用空间与具体目录无关，而且变化不快，没必要每 5 秒拖一次主数据。
+        if (isQbittorrent) {
+            val now = System.currentTimeMillis()
+            if (now - lastQbFreeSpaceSync < qbFreeSpaceIntervalMs) return
+            lastQbFreeSpaceSync = now
+        }
+
+        // 不要凭空假设一个路径：目录未知就不查，让界面显示 "--"，
+        // 否则会对服务器上不存在的目录发 free-space，返回 0 B 误导用户。
+        val downloadDir = if (isTransmission) {
+            responseDownloadDir?.takeIf { it.isNotBlank() }
+                ?: DownloadDirManager.getDefaultDir(getApplication(), activeServer.id)
+                ?: allTorrentsRaw.firstOrNull()?.downloadDir?.takeIf { it.isNotBlank() }
+        } else {
+            ""
+        }
+        if (isTransmission && downloadDir.isNullOrBlank()) {
+            freeSpaceRequest?.cancel()
+            freeSpaceRequest = null
+            _freeSpace.postValue("--")
+            return
+        }
         freeSpaceRequest?.cancel()
         freeSpaceRequest = DiskSpaceRepository().fetch(
             activeServer.copy(rpcUrl = effectiveUrl), user.ifBlank { activeServer.user },
-            pass.ifBlank { activeServer.pass }, downloadDir,
+            pass.ifBlank { activeServer.pass }, downloadDir.orEmpty(),
             object : DiskSpaceRepository.Callback {
                 override fun onResult(sizeBytes: Long?) {
                     if (generation != null && !isCurrentRefresh(generation)) return
-                    sizeBytes?.let { _freeSpace.postValue(FormatUtils.formatSize(it)) }
+                    _freeSpace.postValue(sizeBytes?.let { FormatUtils.formatSize(it) } ?: "--")
                 }
             },
         )
     }
 
     private fun checkAltSpeedStatus(rpcUrl: String, user: String, pass: String, generation: Long? = null) {
-        val activeServer = ServerManager.getActiveServer(getApplication())
-        val effectiveUrl = rpcUrl.ifEmpty { activeServer?.rpcUrl ?: "" }
-        val effectiveUser = user.ifEmpty { activeServer?.user ?: "" }
-        val effectivePass = pass.ifEmpty { activeServer?.pass ?: "" }
+        val (activeServer, effectiveUrl, effectiveUser, effectivePass) = resolveCredentials(rpcUrl, user, pass)
         if (effectiveUrl.isEmpty()) return
 
         if (activeServer?.clientType == ServerConfig.CLIENT_QBITTORRENT) {
@@ -429,8 +527,15 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
                 override fun onResponse(call: Call<RpcResponse<Map<String, Any>>>, response: Response<RpcResponse<Map<String, Any>>>) {
                     if (generation != null && !isCurrentRefresh(generation)) return
                     if (response.isSuccessful) {
-                        val enabled = (response.body()?.arguments?.get("alt-speed-enabled") as? Boolean) ?: false
+                        val args = response.body()?.arguments
+                        val enabled = (args?.get("alt-speed-enabled") as? Boolean) ?: false
                         _altSpeedEnabled.postValue(enabled)
+                        // 顺手把服务器真实的默认下载目录缓存下来，供添加弹窗预填与空间查询使用。
+                        (args?.get("download-dir") as? String)?.let { dir ->
+                            if (dir.isNotBlank()) {
+                                DownloadDirManager.saveDefaultDir(getApplication(), dir, activeServer?.id)
+                            }
+                        }
                     }
                 }
                 override fun onFailure(call: Call<RpcResponse<Map<String, Any>>>, t: Throwable) {}
@@ -438,10 +543,7 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun toggleAltSpeedLimits(rpcUrl: String, user: String, pass: String) {
-        val activeServer = ServerManager.getActiveServer(getApplication())
-        val effectiveUrl = rpcUrl.ifEmpty { activeServer?.rpcUrl ?: "" }
-        val effectiveUser = user.ifEmpty { activeServer?.user ?: "" }
-        val effectivePass = pass.ifEmpty { activeServer?.pass ?: "" }
+        val (activeServer, effectiveUrl, effectiveUser, effectivePass) = resolveCredentials(rpcUrl, user, pass)
         if (effectiveUrl.isEmpty()) return
 
         val currentlyEnabled = _altSpeedEnabled.value ?: false
@@ -493,10 +595,7 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun startTorrents(rpcUrl: String, user: String, pass: String, ids: List<Int>) {
-        val activeServer = ServerManager.getActiveServer(getApplication())
-        val effectiveUrl = rpcUrl.ifEmpty { activeServer?.rpcUrl ?: "" }
-        val effectiveUser = user.ifEmpty { activeServer?.user ?: "" }
-        val effectivePass = pass.ifEmpty { activeServer?.pass ?: "" }
+        val (activeServer, effectiveUrl, effectiveUser, effectivePass) = resolveCredentials(rpcUrl, user, pass)
 
         val currentTime = System.currentTimeMillis()
         val lockExpireTime = currentTime + 4500L // 锁定 4.5 秒，保护用户开始操作不受服务器延迟冲刷
@@ -514,10 +613,7 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun stopTorrents(rpcUrl: String, user: String, pass: String, ids: List<Int>) {
-        val activeServer = ServerManager.getActiveServer(getApplication())
-        val effectiveUrl = rpcUrl.ifEmpty { activeServer?.rpcUrl ?: "" }
-        val effectiveUser = user.ifEmpty { activeServer?.user ?: "" }
-        val effectivePass = pass.ifEmpty { activeServer?.pass ?: "" }
+        val (activeServer, effectiveUrl, effectiveUser, effectivePass) = resolveCredentials(rpcUrl, user, pass)
 
         val currentTime = System.currentTimeMillis()
         val lockExpireTime = currentTime + 4500L // 锁定 4.5 秒，保护用户暂停操作不受服务器延迟冲刷
@@ -535,10 +631,7 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun verifyTorrents(rpcUrl: String, user: String, pass: String, ids: List<Int>) {
-        val activeServer = ServerManager.getActiveServer(getApplication())
-        val effectiveUrl = rpcUrl.ifEmpty { activeServer?.rpcUrl ?: "" }
-        val effectiveUser = user.ifEmpty { activeServer?.user ?: "" }
-        val effectivePass = pass.ifEmpty { activeServer?.pass ?: "" }
+        val (activeServer, effectiveUrl, effectiveUser, effectivePass) = resolveCredentials(rpcUrl, user, pass)
 
         val currentList = _torrents.value ?: emptyList()
         val updatedList = currentList.map {
@@ -550,10 +643,7 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun performBatchAction(rpcUrl: String, user: String, pass: String, method: String, ids: List<Int>, onSuccess: () -> Unit = {}) {
-        val activeServer = ServerManager.getActiveServer(getApplication())
-        val effectiveUrl = rpcUrl.ifEmpty { activeServer?.rpcUrl ?: "" }
-        val effectiveUser = user.ifEmpty { activeServer?.user ?: "" }
-        val effectivePass = pass.ifEmpty { activeServer?.pass ?: "" }
+        val (activeServer, effectiveUrl, effectiveUser, effectivePass) = resolveCredentials(rpcUrl, user, pass)
         if (effectiveUrl.isBlank() || ids.isEmpty()) return
         val actionServerId = activeServer?.id
 
@@ -588,9 +678,7 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
 
     @Suppress("unused")
     fun setLabels(rpcUrl: String, user: String, pass: String, ids: List<Int>, labels: List<String>, onSuccess: () -> Unit = {}) {
-        val effectiveUrl = rpcUrl.ifEmpty { savedRpcUrl }
-        val effectiveUser = user.ifEmpty { savedUser }
-        val effectivePass = pass.ifEmpty { savedPass }
+        val (activeServer, effectiveUrl, effectiveUser, effectivePass) = resolveCredentials(rpcUrl, user, pass)
         if (effectiveUrl.isEmpty()) return
 
         val service = TransmissionClient.getService(effectiveUrl, effectiveUser, effectivePass)
@@ -610,16 +698,13 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
     private val actionDebounceMs = 500L
 
     fun reannounceTorrents(rpcUrl: String, user: String, pass: String, ids: List<Int>, onSuccess: () -> Unit = {}) {
-        val effectiveUrl = rpcUrl.ifEmpty { savedRpcUrl }
-        val effectiveUser = user.ifEmpty { savedUser }
-        val effectivePass = pass.ifEmpty { savedPass }
+        val (activeServer, effectiveUrl, effectiveUser, effectivePass) = resolveCredentials(rpcUrl, user, pass)
         if (effectiveUrl.isEmpty()) return
 
         val currentTime = System.currentTimeMillis()
         if ((currentTime - lastActionTime) < actionDebounceMs) return
         lastActionTime = currentTime
 
-        val activeServer = ServerManager.getActiveServer(getApplication())
         if (activeServer?.clientType == ServerConfig.CLIENT_QBITTORRENT) {
             val qbitService = QBittorrentClient.getService(effectiveUrl)
             val selectedHashes = TorrentActionRepository.resolveSelectedHashes(ids, allTorrentsRaw.toList())

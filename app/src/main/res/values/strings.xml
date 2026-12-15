@@ -141,8 +141,6 @@
     <string name="btn_backup">备份</string>
     <string name="btn_restore">恢复</string>
     <string name="tracker_dialog_placeholder">每行一个，例如www.google.com=Google</string>
-    <string name="settings_title_developer">开发者模式</string>
-    <string name="settings_desc_developer">开启后允许上滑网速条调节实时 Shader 调试参数</string>
 
     <string name="cd_open_menu">打开菜单</string>
     <string name="cd_alt_speed">限速模式</string>
@@ -160,8 +158,6 @@
     <string name="wallpaper_bing">每日 Bing</string>
     <string name="wallpaper_local">本地轮播</string>
     <string name="msg_saved_wallpapers">已成功保存 %d 张本地壁纸</string>
-    <string name="msg_dev_mode_on">已进入开发者模式</string>
-    <string name="msg_dev_mode_off">已退出开发者模式</string>
     <string name="label_wallpaper_mode">背景壁纸模式</string>
     <string name="local_wallpaper_selected">已选择 %1$d 张 (每1小时轮播)</string>
 
@@ -194,4 +190,25 @@
     <string name="cd_delete">删除</string>
     <string name="cd_pick_avatar">选择照片</string>
     <string name="cd_toggle_password">切换密码显示</string>
+    <string name="action_retry">重试</string>
+    <string name="list_empty_title">还没有种子任务</string>
+    <string name="list_empty_hint">下拉可刷新，点右下角按钮添加种子</string>
+    <string name="list_empty_filtered_title">当前筛选没有匹配的任务</string>
+    <string name="list_empty_filtered_hint">换个分类，或清空底部的搜索关键词</string>
+    <string name="list_empty_error_title">加载失败</string>
+    <string name="list_empty_error_hint">检查服务器连接后重试</string>
+    <!-- Toast 与无障碍描述：原来硬编码在 Kotlin 里，切英文时不生效 -->
+    <string name="msg_select_server_first">请先选择服务器</string>
+    <string name="msg_server_url_empty">服务器地址为空</string>
+    <string name="msg_avatar_load_failed">图片加载失败</string>
+    <string name="msg_avatar_reset">图片图标已重置</string>
+    <string name="msg_enter_server_url">请输入服务器地址</string>
+    <string name="msg_qbit_connected">连接成功！qBittorrent Web API 握手正常</string>
+    <string name="msg_connect_failed">连接失败: %1$s</string>
+    <string name="msg_transmission_connected">连接成功！Transmission 握手正常</string>
+    <string name="msg_transmission_auth_failed">连接失败：认证失败 (401)，请检查用户名和密码</string>
+    <string name="msg_copied">已复制到剪贴板</string>
+    <string name="cd_hr_cleared">已核销</string>
+    <string name="cd_search">搜索</string>
+    <string name="cd_connection_warning">连接安全提示</string>
 </resources>

@@ -24,10 +24,22 @@ object ServerManager {
 
     var serversVersion by mutableIntStateOf(0)
 
+    // 内存缓存：读取一次就要做全量 JSON 解析 + 每个服务器一次 Keystore 解密，而界面
+    // 每秒都在轮询、每次弹窗动作都会读活动服务器，不做缓存等于把主线程拿去反复解密。
+    @Volatile
+    private var cachedServers: List<ServerConfig>? = null
+
+    /** 配置写入后调用，强制下次读取重新解析。 */
+    private fun invalidateCache() {
+        cachedServers = null
+    }
+
     /**
      * 获取所有已配置的服务器列表
      */
     fun getServers(context: Context): List<ServerConfig> {
+        cachedServers?.let { return it }
+
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val jsonStr = prefs.getString(KEY_SERVERS_JSON, null)
         val activeId = prefs.getString(KEY_ACTIVE_SERVER_ID, "") ?: ""
@@ -101,6 +113,7 @@ object ServerManager {
                 saveServersToPrefs(context, list, active)
             }
         }
+        cachedServers = list
         return list
     }
 
@@ -156,6 +169,7 @@ object ServerManager {
     }
 
     fun clearAllAppCachesAndPrefs(context: Context) {
+        invalidateCache()
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit(commit = true) { clear() }
         context.getSharedPreferences("auth", Context.MODE_PRIVATE).edit(commit = true) { clear() }
         context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit(commit = true) { clear() }
@@ -169,6 +183,7 @@ object ServerManager {
     }
 
     private fun saveServersToPrefs(context: Context, list: List<ServerConfig>, activeId: String) {
+        invalidateCache()
         val jsonArray = JSONArray()
         for (server in list) {
             val obj = JSONObject().apply {

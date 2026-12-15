@@ -54,10 +54,28 @@ class TorrentListActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setupStatusBar()
 
+        // 凭据只从本地加密存储读取，不再通过 Intent 传递（Intent 会被系统随任务落盘）。
         val activeServer = ServerManager.getActiveServer(this)
-        rpcUrl = intent.getStringExtra("rpcUrl") ?: activeServer?.rpcUrl.orEmpty()
-        user = intent.getStringExtra("user") ?: activeServer?.user.orEmpty()
-        pass = intent.getStringExtra("pass") ?: activeServer?.pass.orEmpty()
+
+        // 深链现在只由本页接收，首次使用（还没配置服务器）时会直接落到空列表页，
+        // 需要把外部种子数据带回登录页，登录成功后再继续。
+        if (activeServer == null) {
+            val redirect = Intent(this, MainActivity::class.java).apply {
+                data = intent.data
+                putExtra(
+                    Intent.EXTRA_STREAM,
+                    IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java),
+                )
+                putExtra(Intent.EXTRA_TEXT, intent.getStringExtra(Intent.EXTRA_TEXT))
+            }
+            startActivity(redirect)
+            finish()
+            return
+        }
+
+        rpcUrl = activeServer.rpcUrl
+        user = activeServer.user
+        pass = activeServer.pass
 
         setContent {
             MaterialTheme {
@@ -76,9 +94,6 @@ class TorrentListActivity : AppCompatActivity() {
                     },
                     onTorrentClick = { torrent ->
                         val intent = Intent(this, TorrentDetailActivity::class.java).apply {
-                            putExtra("rpcUrl", rpcUrl)
-                            putExtra("user", user)
-                            putExtra("pass", pass)
                             putExtra("torrent_id", torrent.id)
                             putExtra("torrent_hash", torrent.hash)
                             putExtra("torrent_name", torrent.name)
@@ -97,7 +112,12 @@ class TorrentListActivity : AppCompatActivity() {
             }
         }
 
-        handleIntent(intent)
+        // 只在首次创建时消费启动 Intent。进程被杀后任务恢复时，系统会重新下发同一份
+        // Intent（其中可能还带着 transsync:// 深链），重复消费就会再次弹出添加种子弹窗。
+        if (savedInstanceState == null) {
+            handleIntent(intent)
+        }
+        clearLaunchIntent()
         startPeriodicRefresh()
     }
 
@@ -123,7 +143,8 @@ class TorrentListActivity : AppCompatActivity() {
                         pass = activeServer.pass
                     }
                     viewModel.refreshTorrents(rpcUrl, user, pass)
-                    delay(5000.milliseconds)
+                    // 间隔由 ViewModel 决定：正常 5 秒，连续失败时指数退避到 60 秒
+                    delay(viewModel.pollDelayMs.milliseconds)
                 }
             }
         }
@@ -143,10 +164,15 @@ class TorrentListActivity : AppCompatActivity() {
         }
     }
 
+    /** 用一份干净的 Intent 覆盖启动 Intent，确保重建/任务恢复时不会再次消费旧深链。 */
+    private fun clearLaunchIntent() {
+        setIntent(Intent(this, TorrentListActivity::class.java))
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
         handleIntent(intent)
+        clearLaunchIntent()
     }
 
     private fun handleExternalUri(uri: Uri) {
@@ -198,15 +224,5 @@ class TorrentListActivity : AppCompatActivity() {
         showAddTorrentState = true
     }
 
-    @Suppress("DEPRECATION")
-    private fun setupStatusBar() {
-        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
-
-        val controller = androidx.core.view.WindowInsetsControllerCompat(window, window.decorView)
-        val isDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        controller.isAppearanceLightStatusBars = !isDark
-        controller.isAppearanceLightNavigationBars = !isDark
-    }
+    private fun setupStatusBar() = AppWindowUtils.applyEdgeToEdge(this)
 }
