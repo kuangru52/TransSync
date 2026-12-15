@@ -17,8 +17,15 @@
 -keep class com.kuangru52.transsync.Peer { *; }
 -keep class com.kuangru52.transsync.Qbit* { *; }
 
+# GeoIP 查询（private 接口 + private 返回体）：这两个类只通过泛型参数/签名被引用，
+# 曾经被 R8 合并掉，Retrofit 拿不到真实泛型 → Gson 解析成 LinkedTreeMap → 回调强转
+# ClassCastException 闪退（进入详情/节点页几秒后必崩）。代码已改成显式类型解析，这里再兜一层。
+-keep,allowobfuscation interface com.kuangru52.transsync.IpWhoApi
+-keep class com.kuangru52.transsync.IpWhoResponse { <fields>; }
+
 # Retrofit 服务接口靠泛型签名 + 注解工作
 -keep,allowobfuscation interface com.kuangru52.transsync.*ApiService
+-keep,allowobfuscation interface com.kuangru52.transsync.*Service
 -keep,allowobfuscation interface * {
     @retrofit2.http.* <methods>;
 }

@@ -1,7 +1,10 @@
 package com.kuangru52.transsync
 
 import android.content.Context
+import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody
 import retrofit2.Call
 import retrofit2.Callback
 import retrofit2.Response
@@ -12,14 +15,29 @@ import retrofit2.http.Path
 import java.util.LinkedHashMap
 import java.util.concurrent.TimeUnit
 
-private data class IpWhoResponse(
-    val success: Boolean = false,
-    val country_code: String? = null,
+/**
+ * ipwho.is 的返回体。
+ *
+ * 字段用 [SerializedName] 固定：这个类是 private，release 的 R8 会把字段名改成 a/b，
+ * 没有注解时 Gson 就一个都填不上（表现为语言标记永远为空）。
+ */
+internal data class IpWhoResponse(
+    @SerializedName("success") val success: Boolean = false,
+    @SerializedName("country_code") val countryCode: String? = null,
 )
 
+/**
+ * 注意这里返回 [ResponseBody] 而不是 `Call<IpWhoResponse>`。
+ *
+ * 用泛型时，Retrofit 靠接口方法签名里的泛型参数决定 Gson 解析成哪个类；这套信息在 release
+ * 里会被 R8 的类合并/裁剪打散（这个接口和模型都是 private，被优化掉的概率最高），Gson 于是
+ * 解析成 LinkedTreeMap，回调里的 `Response<IpWhoResponse>.body()` 一强转就 ClassCastException
+ * 闪退。改成自己拿原始 body + 显式 `IpWhoResponse::class.java` 解析，类型是编译期常量，
+ * 混淆后依然指向正确的类。
+ */
 private interface IpWhoApi {
     @GET("{ip}?fields=success,country_code")
-    fun getCountry(@Path("ip", encoded = true) ip: String): Call<IpWhoResponse>
+    fun getCountry(@Path("ip", encoded = true) ip: String): Call<ResponseBody>
 }
 
 /** HTTPS country lookup with bounded cache, request coalescing and opt-out support. */
@@ -29,10 +47,11 @@ object GeoIpService {
     private const val MAX_CACHE_ENTRIES = 512
     private const val SUCCESS_TTL_MS = 7L * 24 * 60 * 60 * 1000
     private const val FAILURE_TTL_MS = 10L * 60 * 1000
+    private val gson = Gson()
     private val lock = Any()
     private val cache = object : LinkedHashMap<String, CacheEntry>(64, 0.75f, true) {}
     private val pending = mutableMapOf<String, MutableList<(String?) -> Unit>>()
-    private val pendingCalls = mutableMapOf<String, Call<IpWhoResponse>>()
+    private val pendingCalls = mutableMapOf<String, Call<ResponseBody>>()
 
     private val api = Retrofit.Builder()
         .baseUrl("https://ipwho.is/")
@@ -94,13 +113,21 @@ object GeoIpService {
             complete(ip, null, false)
             return
         }
-        call.enqueue(object : Callback<IpWhoResponse> {
-            override fun onResponse(call: Call<IpWhoResponse>, response: Response<IpWhoResponse>) {
-                val code = response.body()?.takeIf { response.isSuccessful && it.success }?.country_code
+        call.enqueue(object : Callback<ResponseBody> {
+            override fun onResponse(call: Call<ResponseBody>, response: Response<ResponseBody>) {
+                // 解析失败一律当作"这次没查到"：国旗是锦上添花，绝不能因此让整个界面崩掉。
+                val payload = runCatching {
+                    if (!response.isSuccessful) {
+                        null
+                    } else {
+                        response.body()?.use { gson.fromJson(it.string(), IpWhoResponse::class.java) }
+                    }
+                }.getOrNull()
+                val code = payload?.takeIf { it.success }?.countryCode
                 complete(ip, code?.let(::codeToEmoji), code != null)
             }
 
-            override fun onFailure(call: Call<IpWhoResponse>, t: Throwable) {
+            override fun onFailure(call: Call<ResponseBody>, t: Throwable) {
                 complete(ip, null, false)
             }
         })
@@ -108,7 +135,7 @@ object GeoIpService {
 
     fun clearCache() {
         val callbacks: List<(String?) -> Unit>
-        val calls: List<Call<IpWhoResponse>>
+        val calls: List<Call<ResponseBody>>
         synchronized(lock) {
             cache.clear()
             calls = pendingCalls.values.toList()
