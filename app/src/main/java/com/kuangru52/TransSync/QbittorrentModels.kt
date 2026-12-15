@@ -1,5 +1,6 @@
 package com.kuangru52.transsync
 
+import com.google.gson.JsonObject
 import com.google.gson.annotations.SerializedName
 
 /**
@@ -35,6 +36,27 @@ data class QbitTorrentInfo(
 data class QbitTransferInfo(
     @SerializedName("dl_info_speed") val dl_info_speed: Long = 0L,
     @SerializedName("up_info_speed") val up_info_speed: Long = 0L,
+)
+
+@Suppress("PropertyName")
+data class QbitServerState(
+    @SerializedName("dl_info_speed") val dl_info_speed: Long = 0L,
+    @SerializedName("up_info_speed") val up_info_speed: Long = 0L,
+    @SerializedName("free_space_on_disk") val free_space_on_disk: Long? = null,
+)
+
+/**
+ * `/api/v2/sync/maindata` 的响应。
+ *
+ * 第一次（rid=0）返回全量，之后只返回变化过的种子，且每个种子只带变化的字段，
+ * 所以 [torrents] 里的对象必须叠在本地镜像上才能得到完整数据。
+ */
+@Suppress("PropertyName")
+data class QbitMainData(
+    @SerializedName("rid") val rid: Int = 0,
+    @SerializedName("torrents") val torrents: Map<String, JsonObject>? = null,
+    @SerializedName("torrents_removed") val torrents_removed: List<String>? = null,
+    @SerializedName("server_state") val server_state: QbitServerState? = null,
 )
 
 @Suppress("PropertyName")

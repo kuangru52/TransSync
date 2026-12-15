@@ -171,6 +171,7 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
         _isLoading.value = false
         TransmissionClient.clearCache()
         QBittorrentClient.clearCache()
+        torrentRepository.clearListCache()
         refreshTorrents()
     }
 
@@ -292,54 +293,67 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
 
             val customTrackerMappings = SettingsManager.getCustomTrackerMappings(getApplication())
 
-            snapshot.forEach { torrent ->
-                if (!isCurrentRefresh(generation)) return@launch
-                totalDown += torrent.rateDownload
-                totalUp += torrent.rateUpload
+            // 预处理结果全部通过 copy() 生成新实例：模型保持不可变，Compose 才能在数据未变化时跳过重组。
+            val prepared = ArrayList<Torrent>(snapshot.size)
 
-                if ((torrent.rateDownload > 0) || (torrent.rateUpload > 0)) {
-                    activeTorrentsLastSeen[torrent.id] = currentTime
+            snapshot.forEach { raw ->
+                if (!isCurrentRefresh(generation)) return@launch
+                totalDown += raw.rateDownload
+                totalUp += raw.rateUpload
+
+                if ((raw.rateDownload > 0) || (raw.rateUpload > 0)) {
+                    activeTorrentsLastSeen[raw.id] = currentTime
                 }
 
-                torrent.displayDownloadSpeed = "${FormatUtils.formatSpeed(torrent.rateDownload.toDouble())}\u00A0↓"
-                torrent.displayUploadSpeed = "${FormatUtils.formatSpeed(torrent.rateUpload.toDouble())}\u00A0↑"
-
-                torrent.displayProgress = if ((torrent.status == 1) || (torrent.status == 2))
-                    (torrent.recheckProgress * 1000).toInt() else (torrent.percentDone * 1000).toInt()
-
-                val sizeStr = FormatUtils.formatSize(torrent.totalSize)
-                torrent.displaySize = if (torrent.percentDone >= 1.0) sizeStr else "${FormatUtils.formatSize(torrent.downloadedEver)} / $sizeStr"
-                torrent.displayStats = "${FormatUtils.formatSize(torrent.uploadedEver)} (分享率 ${String.format(Locale.US, "%.2f", torrent.uploadRatio)})"
-
-                val firstTrackerUrl = torrent.trackers?.firstOrNull()?.announce
+                val firstTrackerUrl = raw.trackers?.firstOrNull()?.announce
                 val mappedTrackerName = if (!firstTrackerUrl.isNullOrEmpty()) {
                     TrackerUtils.getTrackerNameFromUrl(firstTrackerUrl, customTrackerMappings) ?: ""
                 } else ""
-                torrent.trackerName = mappedTrackerName
 
                 if (mappedTrackerName.isNotEmpty()) {
                     trackerMap[mappedTrackerName] = (trackerMap[mappedTrackerName] ?: 0) + 1
                 }
 
                 // 极速无缝体验：判定 4.5 秒状态锁，仅锁定播放/暂停按钮图标状态，进度条与数据全量保留真实实时计算结果！
-                val lock = pendingStatusLocks[torrent.id]
+                var effectiveStatus = raw.status
+                val lock = pendingStatusLocks[raw.id]
                 if (lock != null) {
                     val (lockedStatus, expireTime) = lock
                     if (currentTime < expireTime) {
                         val isServerStatusMatching = when (lockedStatus) {
-                            0 -> torrent.status == 0
-                            4 -> ((torrent.status == 3) || (torrent.status == 4) || (torrent.status == 5) || (torrent.status == 6))
-                            else -> torrent.status == lockedStatus
+                            0 -> raw.status == 0
+                            4 -> ((raw.status == 3) || (raw.status == 4) || (raw.status == 5) || (raw.status == 6))
+                            else -> raw.status == lockedStatus
                         }
                         if (isServerStatusMatching) {
-                            pendingStatusLocks.remove(torrent.id)
+                            pendingStatusLocks.remove(raw.id)
                         } else {
-                            torrent.status = lockedStatus
+                            effectiveStatus = lockedStatus
                         }
                     } else {
-                        pendingStatusLocks.remove(torrent.id)
+                        pendingStatusLocks.remove(raw.id)
                     }
                 }
+
+                val sizeStr = FormatUtils.formatSize(raw.totalSize)
+                val torrent = raw.copy(
+                    status = effectiveStatus,
+                    displayDownloadSpeed = "${FormatUtils.formatSpeed(raw.rateDownload.toDouble())}\u00A0↓",
+                    displayUploadSpeed = "${FormatUtils.formatSpeed(raw.rateUpload.toDouble())}\u00A0↑",
+                    displayProgress = if ((raw.status == 1) || (raw.status == 2)) {
+                        (raw.recheckProgress * 1000).toInt()
+                    } else {
+                        (raw.percentDone * 1000).toInt()
+                    },
+                    displaySize = if (raw.percentDone >= 1.0) {
+                        sizeStr
+                    } else {
+                        "${FormatUtils.formatSize(raw.downloadedEver)} / $sizeStr"
+                    },
+                    displayStats = "${FormatUtils.formatSize(raw.uploadedEver)} (分享率 ${String.format(Locale.US, "%.2f", raw.uploadRatio)})",
+                    trackerName = mappedTrackerName,
+                )
+                prepared += torrent
 
                 allCount++; allSize += torrent.totalSize
                 val isError = (torrent.error != 0) || (torrent.errorString.isNotEmpty() && !torrent.errorString.contains("none", ignoreCase = true))
@@ -360,7 +374,7 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
             }
 
             if (!isCurrentRefresh(generation)) return@launch
-            val currentTorrentIds = snapshot.mapTo(HashSet()) { it.id }
+            val currentTorrentIds = prepared.mapTo(HashSet()) { it.id }
             // 长期运行时清理已经不存在的种子状态，避免辅助状态表无限增长。
             activeTorrentsLastSeen.keys.retainAll(currentTorrentIds)
             pendingStatusLocks.keys.retainAll(currentTorrentIds)
@@ -377,7 +391,7 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
 
             withContext(Dispatchers.Main.immediate) {
                 if (!isCurrentRefresh(generation)) return@withContext
-                allTorrentsRaw = snapshot
+                allTorrentsRaw = prepared
                 _totalDownloadSpeed.value = FormatUtils.formatSpeed(totalDown)
                 _totalUploadSpeed.value = FormatUtils.formatSpeed(totalUp)
                 _drawerData.value = newDrawerData
@@ -490,9 +504,23 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
         )
     }
 
-    private fun checkAltSpeedStatus(rpcUrl: String, user: String, pass: String, generation: Long? = null) {
+    private var lastAltSpeedSync = 0L
+    private val altSpeedSyncIntervalMs = 20 * 1000L
+
+    private fun checkAltSpeedStatus(
+        rpcUrl: String,
+        user: String,
+        pass: String,
+        generation: Long? = null,
+        force: Boolean = false,
+    ) {
         val (activeServer, effectiveUrl, effectiveUser, effectivePass) = resolveCredentials(rpcUrl, user, pass)
         if (effectiveUrl.isEmpty()) return
+
+        // 限速开关不是高频信息，每轮轮询都问一次纯属浪费；只有用户刚切换过才强制刷新。
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastAltSpeedSync < altSpeedSyncIntervalMs)) return
+        lastAltSpeedSync = now
 
         if (activeServer?.clientType == ServerConfig.CLIENT_QBITTORRENT) {
             val qbitService = QBittorrentClient.getService(effectiveUrl)
@@ -556,11 +584,11 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
                         if ((response.isSuccessful) || (response.code() == 200)) {
                             _altSpeedEnabled.postValue(!currentlyEnabled)
                         } else {
-                            checkAltSpeedStatus(effectiveUrl, effectiveUser, effectivePass)
+                            checkAltSpeedStatus(effectiveUrl, effectiveUser, effectivePass, force = true)
                         }
                     }
                     override fun onFailure(call: Call<String>, t: Throwable) {
-                        checkAltSpeedStatus(effectiveUrl, effectiveUser, effectivePass)
+                        checkAltSpeedStatus(effectiveUrl, effectiveUser, effectivePass, force = true)
                     }
                 })
             }
@@ -568,7 +596,7 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
             QbitAuthenticatedRequest.authenticate(
                 qbitService, effectiveUser, effectivePass,
                 onAuthenticated = { doToggle() },
-                onFailure = { _ -> checkAltSpeedStatus(effectiveUrl, effectiveUser, effectivePass) }
+                onFailure = { _ -> checkAltSpeedStatus(effectiveUrl, effectiveUser, effectivePass, force = true) }
             )
             return
         }

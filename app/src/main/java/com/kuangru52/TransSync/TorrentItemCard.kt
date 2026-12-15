@@ -128,7 +128,7 @@ fun TorrentItemCard(
                 ) {
                     Icon(
                         painter = painterResource(id = iconRes),
-                        contentDescription = if (isPaused) "开始" else "暂停",
+                        contentDescription = if (isPaused) stringResource(R.string.card_action_start) else stringResource(R.string.card_action_pause),
                         tint = iconTint,
                         modifier = Modifier.size(18.dp),
                     )
@@ -314,7 +314,7 @@ private fun SelectionIndicator(
         if (isSelected) {
             Icon(
                 imageVector = Icons.Filled.Check,
-                contentDescription = "已选中",
+                contentDescription = stringResource(R.string.card_a11y_selected),
                 tint = Color.White,
                 modifier = Modifier.size(20.dp),
             )

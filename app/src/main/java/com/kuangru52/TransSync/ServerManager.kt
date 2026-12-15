@@ -76,7 +76,7 @@ object ServerManager {
                     }
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                AppLog.e("ServerManager", e)
             }
         }
 

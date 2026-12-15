@@ -1,8 +1,12 @@
 package com.kuangru52.transsync
 
+import com.google.gson.Gson
+import com.google.gson.JsonObject
 import retrofit2.Call
 import retrofit2.Callback as RetrofitCallback
 import retrofit2.Response
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -18,6 +22,19 @@ class TorrentRepository {
     )
 
     data class TorrentListResult(val torrents: List<Torrent>)
+
+    /** 每个服务端的种子镜像：hash -> 合并后的完整 JSON。增量同步只补变化字段，靠它还原完整对象。 */
+    private val qbMirrors = ConcurrentHashMap<String, ConcurrentHashMap<String, JsonObject>>()
+    private val qbRidCache = ConcurrentHashMap<String, Int>()
+    private val qbMainDataUnsupported = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val gson = Gson()
+
+    /** 离开服务器或切换账号时清掉镜像，避免把旧服务器的种子继续叠加进来。 */
+    fun clearListCache() {
+        qbMirrors.clear()
+        qbRidCache.clear()
+        qbMainDataUnsupported.clear()
+    }
 
     interface Callback {
         fun onSuccess(result: TorrentListResult)
@@ -77,48 +94,55 @@ class TorrentRepository {
         callback: Callback,
     ) {
         val service = QBittorrentClient.getService(rpcUrl)
+        val origin = rpcUrl.trimEnd('/')
         QbitAuthenticatedRequest.authenticate(
             service,
             username,
             password,
             onAuthenticated = {
                 if (handle.isCancelled()) return@authenticate
-                val listCall = service.getTorrentsInfo("all")
-                handle.attach(listCall)
+                if (qbMainDataUnsupported.contains(origin)) {
+                    fetchQbittorrentFull(service, origin, handle, callback)
+                    return@authenticate
+                }
+                val rid = qbRidCache[origin] ?: 0
+                val call = service.getMainDataSnapshot(rid)
+                handle.attach(call)
                 if (handle.isCancelled()) return@authenticate
-                listCall.enqueue(object : RetrofitCallback<List<QbitTorrentInfo>> {
-                    override fun onResponse(
-                        call: Call<List<QbitTorrentInfo>>,
-                        response: Response<List<QbitTorrentInfo>>,
-                    ) {
+                call.enqueue(object : RetrofitCallback<QbitMainData> {
+                    override fun onResponse(call: Call<QbitMainData>, response: Response<QbitMainData>) {
                         if (handle.isCancelled()) return
-                        if (!response.isSuccessful) {
-                            callback.onError("qBittorrent 列表请求失败（HTTP ${response.code()}）")
+                        val body = response.body()
+                        if (!response.isSuccessful || body == null) {
+                            // 老版本 qBittorrent 可能没有 sync/maindata，记住后走全量接口，不每轮重试一次。
+                            if (response.code() == 404) qbMainDataUnsupported.add(origin)
+                            fetchQbittorrentFull(service, origin, handle, callback)
                             return
                         }
-                        val torrents = response.body().orEmpty().map { QbitMapper.mapToTorrent(it) }
-                        // 列表与速度统计分离：速度接口较慢或失败时，不阻塞种子列表展示。
-                        callback.onSuccess(TorrentListResult(torrents))
-                        val speedCall = service.getTransferInfo()
-                        handle.attach(speedCall)
-                        speedCall.enqueue(object : RetrofitCallback<QbitTransferInfo> {
-                            override fun onResponse(call: Call<QbitTransferInfo>, speedResponse: Response<QbitTransferInfo>) {
-                                if (handle.isCancelled() || !speedResponse.isSuccessful) return
-                                speedResponse.body()?.let {
-                                    callback.onTransferSpeeds(TransferSpeeds(it.dl_info_speed.toDouble(), it.up_info_speed.toDouble()))
-                                }
-                            }
-
-                            override fun onFailure(call: Call<QbitTransferInfo>, t: Throwable) {
-                                // 速度统计是附属信息，失败不影响种子列表。
-                            }
-                        })
+                        qbRidCache[origin] = body.rid
+                        // 首次（rid=0）服务端会给全量；之后只给变化字段，必须叠加到本地镜像上。
+                        if ((rid == 0) && (body.torrents == null)) {
+                            fetchQbittorrentFull(service, origin, handle, callback)
+                            return
+                        }
+                        val mirror = qbMirrorOf(origin)
+                        body.torrents_removed?.forEach { mirror.remove(it.lowercase(Locale.ROOT)) }
+                        body.torrents?.forEach { (hash, patch) ->
+                            val key = hash.lowercase(Locale.ROOT)
+                            val merged = mirror.getOrPut(key) { JsonObject() }
+                            patch.entrySet().forEach { (name, value) -> merged.add(name, value) }
+                        }
+                        callback.onSuccess(TorrentListResult(qbMirrorToTorrents(origin)))
+                        body.server_state?.let {
+                            callback.onTransferSpeeds(
+                                TransferSpeeds(it.dl_info_speed.toDouble(), it.up_info_speed.toDouble()),
+                            )
+                        }
                     }
 
-                    override fun onFailure(call: Call<List<QbitTorrentInfo>>, t: Throwable) {
-                        if (!handle.isCancelled() && !call.isCanceled) {
-                            callback.onError("qBittorrent 连接失败：${t.message ?: "未知错误"}")
-                        }
+                    override fun onFailure(call: Call<QbitMainData>, t: Throwable) {
+                        if (handle.isCancelled() || call.isCanceled) return
+                        fetchQbittorrentFull(service, origin, handle, callback)
                     }
                 })
             },
@@ -130,6 +154,71 @@ class TorrentRepository {
         )
     }
 
+    /**
+     * 全量列表，仅作为增量同步不可用时的兜底（老版本 qBittorrent 或 sync/maindata 解析失败）。
+     */
+    private fun fetchQbittorrentFull(
+        service: QBittorrentApiService,
+        origin: String,
+        handle: RequestHandle,
+        callback: Callback,
+    ) {
+        val listCall = service.getTorrentsInfo("all")
+        handle.attach(listCall)
+        if (handle.isCancelled()) return
+        listCall.enqueue(object : RetrofitCallback<List<QbitTorrentInfo>> {
+            override fun onResponse(
+                call: Call<List<QbitTorrentInfo>>,
+                response: Response<List<QbitTorrentInfo>>,
+            ) {
+                if (handle.isCancelled()) return
+                if (!response.isSuccessful) {
+                    callback.onError("qBittorrent 列表请求失败（HTTP ${response.code()}）")
+                    return
+                }
+                val infos = response.body().orEmpty()
+                // 兜底路径同样把结果写进镜像，之后若增量恢复可用可以直接续上 rid。
+                val mirror = qbMirrorOf(origin)
+                mirror.clear()
+                infos.forEach { info ->
+                    if (info.hash.isNotEmpty()) {
+                        mirror[info.hash.lowercase(Locale.ROOT)] = gson.toJsonTree(info).asJsonObject
+                    }
+                }
+                callback.onSuccess(TorrentListResult(infos.map { QbitMapper.mapToTorrent(it) }))
+                // 列表与速度统计分离：速度接口较慢或失败时，不阻塞种子列表展示。
+                val speedCall = service.getTransferInfo()
+                handle.attach(speedCall)
+                speedCall.enqueue(object : RetrofitCallback<QbitTransferInfo> {
+                    override fun onResponse(call: Call<QbitTransferInfo>, speedResponse: Response<QbitTransferInfo>) {
+                        if (handle.isCancelled() || !speedResponse.isSuccessful) return
+                        speedResponse.body()?.let {
+                            callback.onTransferSpeeds(TransferSpeeds(it.dl_info_speed.toDouble(), it.up_info_speed.toDouble()))
+                        }
+                    }
+
+                    override fun onFailure(call: Call<QbitTransferInfo>, t: Throwable) {
+                        // 速度统计是附属信息，失败不影响种子列表。
+                    }
+                })
+            }
+
+            override fun onFailure(call: Call<List<QbitTorrentInfo>>, t: Throwable) {
+                if (!handle.isCancelled() && !call.isCanceled) {
+                    callback.onError("qBittorrent 连接失败：${t.message ?: "未知错误"}")
+                }
+            }
+        })
+    }
+
+    private fun qbMirrorOf(origin: String): ConcurrentHashMap<String, JsonObject> =
+        qbMirrors.getOrPut(origin) { ConcurrentHashMap() }
+
+    private fun qbMirrorToTorrents(origin: String): List<Torrent> =
+        qbMirrorOf(origin).values.mapNotNull { snapshot ->
+            runCatching { gson.fromJson(snapshot, QbitTorrentInfo::class.java) }.getOrNull()
+        }.filter { it.hash.isNotEmpty() }.map { QbitMapper.mapToTorrent(it) }
+
     private fun fetchTransmission(
         rpcUrl: String,
         username: String,
@@ -137,12 +226,14 @@ class TorrentRepository {
         handle: RequestHandle,
         callback: Callback,
     ) {
+        // 列表轮询只取渲染需要的字段。trackers 仅用于取站点名，trackerStats / files / peers
+        // 只在详情页按需拉（见 TorrentDetailRepository），2500+ 种子时这一项能省掉近一半流量。
         val fields = listOf(
             "id", "name", "status", "percentDone", "rateDownload", "rateUpload",
             "totalSize", "sizeWhenDone", "leftUntilDone", "error", "errorString",
             "addedDate", "doneDate", "activityDate", "secondsSeeding",
             "downloadedEver", "uploadedEver", "uploadRatio", "recheckProgress",
-            "eta", "downloadDir", "trackers", "trackerStats", "labels",
+            "eta", "downloadDir", "trackers", "labels",
         )
         val service = TransmissionClient.getService(rpcUrl, username, password)
         val call = service.getTorrents(

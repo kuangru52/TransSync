@@ -101,7 +101,7 @@ fun MainScreen(
                     Toast.makeText(context, context.getString(R.string.msg_avatar_saved), Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                AppLog.e("MainScreen", e)
                 Toast.makeText(context, context.getString(R.string.msg_avatar_load_failed), Toast.LENGTH_SHORT).show()
             }
         }

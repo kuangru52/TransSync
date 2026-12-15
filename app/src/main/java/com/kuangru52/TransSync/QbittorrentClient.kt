@@ -70,6 +70,13 @@ interface QBittorrentApiService {
     @GET("api/v2/sync/maindata")
     fun getMainData(@Query("rid") rid: Int): Call<Map<String, Any>>
 
+    /**
+     * 列表用增量同步：一次拿回"变化的种子 + 全局速率"，
+     * 比每轮重拉 `torrents/info`（每个种子几十个字段）小一到两个数量级。
+     */
+    @GET("api/v2/sync/maindata")
+    fun getMainDataSnapshot(@Query("rid") rid: Int): Call<QbitMainData>
+
     @POST("api/v2/transfer/toggleSpeedLimitsMode")
     fun toggleSpeedLimitsMode(): Call<String>
 

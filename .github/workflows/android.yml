@@ -1,0 +1,62 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ master ]
+    tags: [ '*' ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      # 纯逻辑单元测试（H&R 计算、列表过滤排序、请求句柄、HTTP 客户端契约）
+      - name: Unit tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      # lint 现在是硬门禁：error 级别直接失败（abortOnError = true）
+      - name: Lint
+        run: ./gradlew :app:lintDebug --stacktrace
+
+      - name: Assemble debug
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TransSync-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn
+
+      # 打 tag 时额外出一份 R8 压缩后的 release 包（CI 上没有发布签名，回落到 debug 签名）
+      - name: Assemble release
+        if: startsWith(github.ref, 'refs/tags/')
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Upload release APK
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: TransSync-release
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: warn

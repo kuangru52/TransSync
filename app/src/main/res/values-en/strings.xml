@@ -210,4 +210,65 @@
     <string name="cd_hr_cleared">H&amp;R requirement met</string>
     <string name="cd_search">Search</string>
     <string name="cd_connection_warning">Connection security warning</string>
+
+    <!-- Info screen -->
+    <string name="info_label_total_size">Total size</string>
+    <string name="info_label_ratio">Ratio</string>
+    <string name="info_label_downloaded">Downloaded</string>
+    <string name="info_label_uploaded">Uploaded</string>
+    <string name="info_label_swarm">Seeders / Leechers / Done</string>
+    <string name="info_label_seed_time">Seeding time</string>
+    <string name="info_label_download_dir">Download folder</string>
+    <string name="info_label_error">Error</string>
+    <string name="info_label_eta">Time left</string>
+    <string name="info_label_added_date">Added</string>
+    <string name="info_label_done_date">Completed</string>
+    <string name="info_label_last_activity">Last activity</string>
+    <string name="info_label_hr">H&amp;R requirement</string>
+    <string name="info_value_completed">Completed</string>
+    <string name="info_value_incomplete">Incomplete</string>
+    <string name="info_value_unknown">Unknown</string>
+    <string name="info_value_none">None</string>
+    <string name="info_value_inactive">Never active</string>
+    <string name="info_hr_none">No requirement</string>
+    <string name="info_hr_grace">Settling</string>
+    <string name="info_hr_passed">Met (requirement satisfied)</string>
+    <string name="info_hr_passed_desc">Requirement met</string>
+    <string name="info_hr_remaining_days">%1$d d %2$d h left</string>
+    <string name="info_hr_remaining_hours">%1$d h %2$d min left</string>
+    <string name="info_hr_incomplete_need">Incomplete (must seed %1$s d)</string>
+    <string name="info_expand">Expand</string>
+    <string name="info_collapse">Collapse</string>
+    <string name="info_expand_file_tree">Expand file list</string>
+    <string name="info_collapse_file_tree">Collapse file list</string>
+    <string name="info_full_file_name">Full file name</string>
+    <string name="info_action_change_location">Change save location</string>
+    <string name="info_action_edit_tracker">Edit tracker</string>
+
+    <!-- Torrent card -->
+    <string name="card_action_start">Start</string>
+    <string name="card_action_pause">Pause</string>
+    <string name="card_a11y_selected">Selected</string>
+
+    <!-- List screen -->
+    <string name="list_action_add_torrent">Add torrent</string>
+    <string name="list_a11y_open_torrent_file">Open local torrent file</string>
+    <string name="list_filter_downloading">Downloading</string>
+    <string name="list_action_delete_with_data">Delete data too</string>
+    <string name="list_title_all">All torrents</string>
+
+    <!-- Settings -->
+    <string name="settings_action_edit">Edit</string>
+    <string name="settings_action_edit_or_add">Edit / Add</string>
+    <string name="settings_action_add">Add</string>
+    <string name="settings_action_delete">Delete</string>
+    <string name="settings_action_pick_photo">Choose photo</string>
+    <string name="settings_a11y_server_icon">Server icon</string>
+    <string name="settings_a11y_toggle_password">Toggle password visibility</string>
+    <string name="settings_expand">Expand</string>
+    <string name="settings_collapse">Collapse</string>
+    <string name="settings_expand_list">Expand list</string>
+    <string name="settings_collapse_list">Collapse list</string>
+    <string name="settings_restart_after_switch">Restart after switching server</string>
+    <string name="settings_upload_immediate">Report writes to disk immediately</string>
 </resources>

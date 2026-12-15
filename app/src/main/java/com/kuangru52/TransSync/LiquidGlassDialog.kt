@@ -115,7 +115,7 @@ fun LiquidGlassDialog(
                 try {
                     backdropBitmap = backdropLayer.toImageBitmap()
                 } catch (e: Exception) {
-                    e.printStackTrace()
+                    AppLog.e("LiquidGlassDialog", e)
                 }
             }
         }

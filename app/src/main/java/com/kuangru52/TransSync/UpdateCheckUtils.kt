@@ -69,7 +69,7 @@ object UpdateCheckUtils {
                 return@withContext info
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            AppLog.e("UpdateCheck", e)
         }
 
         val fallbackInfo = UpdateInfo(
@@ -90,7 +90,7 @@ object UpdateCheckUtils {
             }
             context.startActivity(intent)
         } catch (e: Exception) {
-            e.printStackTrace()
+            AppLog.e("UpdateCheck", e)
         }
     }
 

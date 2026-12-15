@@ -216,7 +216,9 @@ private fun buildGlassRenderEffect(
     val needsShader = shader != null &&
         (params.refraction != 0f || params.saturationBoost != 1f || params.contrast != 0f)
 
-    if (needsShader) {
+    // RuntimeShader + RenderEffect#createRuntimeShaderEffect 都是 Android 13 才有的 API，
+    // 少了这道判断，Android 12/12L 上会直接 NoSuchMethodError 崩溃。
+    if (needsShader && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)) {
         try {
             shader.setFloatUniform("size", sizePx.width.toFloat(), sizePx.height.toFloat())
             shader.setFloatUniform("cornerRadius", cornerRadiusPx)

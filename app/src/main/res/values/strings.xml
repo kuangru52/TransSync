@@ -211,4 +211,65 @@
     <string name="cd_hr_cleared">已核销</string>
     <string name="cd_search">搜索</string>
     <string name="cd_connection_warning">连接安全提示</string>
+
+    <!-- 信息页 -->
+    <string name="info_label_total_size">总大小</string>
+    <string name="info_label_ratio">分享率</string>
+    <string name="info_label_downloaded">已下载</string>
+    <string name="info_label_uploaded">已上传</string>
+    <string name="info_label_swarm">做种 / 下载 / 完成</string>
+    <string name="info_label_seed_time">做种时间</string>
+    <string name="info_label_download_dir">下载目录</string>
+    <string name="info_label_error">错误信息</string>
+    <string name="info_label_eta">预计剩余</string>
+    <string name="info_label_added_date">添加日期</string>
+    <string name="info_label_done_date">完成日期</string>
+    <string name="info_label_last_activity">最后活动</string>
+    <string name="info_label_hr">H&amp;R 考核</string>
+    <string name="info_value_completed">已完成</string>
+    <string name="info_value_incomplete">未完成</string>
+    <string name="info_value_unknown">未知</string>
+    <string name="info_value_none">无</string>
+    <string name="info_value_inactive">未活动</string>
+    <string name="info_hr_none">无考核</string>
+    <string name="info_hr_grace">缓冲期中</string>
+    <string name="info_hr_passed">已满足 (考核通过)</string>
+    <string name="info_hr_passed_desc">考核通过</string>
+    <string name="info_hr_remaining_days">剩余 %1$d天 %2$d小时</string>
+    <string name="info_hr_remaining_hours">剩余 %1$d小时 %2$d分钟</string>
+    <string name="info_hr_incomplete_need">未完成 (需做种 %1$s 天)</string>
+    <string name="info_expand">展开</string>
+    <string name="info_collapse">折叠</string>
+    <string name="info_expand_file_tree">展开文件列表</string>
+    <string name="info_collapse_file_tree">收起文件列表</string>
+    <string name="info_full_file_name">全文件名</string>
+    <string name="info_action_change_location">修改保存位置</string>
+    <string name="info_action_edit_tracker">编辑 Tracker</string>
+
+    <!-- 种子卡片 -->
+    <string name="card_action_start">开始</string>
+    <string name="card_action_pause">暂停</string>
+    <string name="card_a11y_selected">已选中</string>
+
+    <!-- 列表页 -->
+    <string name="list_action_add_torrent">添加种子</string>
+    <string name="list_a11y_open_torrent_file">打开本地种子文件</string>
+    <string name="list_filter_downloading">正在下载</string>
+    <string name="list_action_delete_with_data">同时删除数据</string>
+    <string name="list_title_all">全部任务</string>
+
+    <!-- 设置页 -->
+    <string name="settings_action_edit">编辑</string>
+    <string name="settings_action_edit_or_add">编辑/添加</string>
+    <string name="settings_action_add">添加</string>
+    <string name="settings_action_delete">删除</string>
+    <string name="settings_action_pick_photo">选择照片</string>
+    <string name="settings_a11y_server_icon">服务器图标</string>
+    <string name="settings_a11y_toggle_password">切换密码显示</string>
+    <string name="settings_expand">展开</string>
+    <string name="settings_collapse">折叠</string>
+    <string name="settings_expand_list">展开列表</string>
+    <string name="settings_collapse_list">折叠列表</string>
+    <string name="settings_restart_after_switch">切换服务器后重启</string>
+    <string name="settings_upload_immediate">上报即写盘</string>
 </resources>

@@ -131,7 +131,7 @@ fun SettingsScreen(
                         internalPaths.add(uri.toString())
                     }
                 } catch (e: Exception) {
-                    e.printStackTrace()
+                    AppLog.e("SettingsScreen", e)
                     internalPaths.add(uri.toString())
                 }
             }
@@ -358,7 +358,7 @@ fun SettingsScreen(
                         IconButton(onClick = { showAddTrackerDialog = true }) {
                             Icon(
                                 imageVector = Icons.Default.Add,
-                                contentDescription = "编辑/添加",
+                                contentDescription = stringResource(R.string.settings_action_edit_or_add),
                                 tint = accentColor,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -582,7 +582,7 @@ private fun SettingsDialogs(
 /**
  * 设置页第 1 张卡：服务器连接配置。
  *
- * 折叠态自己管，外部只喂数据和动作 —— 真正会写磁盘的"切换服务器后重启"仍留在 SettingsScreen，
+ * 折叠态自己管，外部只喂数据和动作 —— 真正会写磁盘的stringResource(R.string.settings_restart_after_switch)仍留在 SettingsScreen，
  * 这样这个组件保持无副作用，也方便以后单测/预览。
  */
 @Composable
@@ -623,7 +623,7 @@ private fun ServerSectionCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
                         painter = painterResource(id = if (isExpanded) R.drawable.ic_arrow_down else R.drawable.ic_arrow_right),
-                        contentDescription = if (isExpanded) "折叠列表" else "展开列表",
+                        contentDescription = if (isExpanded) stringResource(R.string.settings_collapse_list) else stringResource(R.string.settings_expand_list),
                         tint = palette.textSecondary,
                         modifier = Modifier.size(16.dp)
                     )
@@ -632,7 +632,7 @@ private fun ServerSectionCard(
                 IconButton(onClick = onAdd) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = "添加",
+                        contentDescription = stringResource(R.string.settings_action_add),
                         tint = palette.accent,
                         modifier = Modifier.size(22.dp)
                     )
@@ -725,7 +725,7 @@ private fun ServerRow(
             IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
                 Icon(
                     imageVector = Icons.Default.Edit,
-                    contentDescription = "编辑",
+                    contentDescription = stringResource(R.string.settings_action_edit),
                     tint = palette.textSecondary,
                     modifier = Modifier.size(18.dp)
                 )
@@ -736,7 +736,7 @@ private fun ServerRow(
             IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
                 Icon(
                     imageVector = Icons.Default.Delete,
-                    contentDescription = "删除",
+                    contentDescription = stringResource(R.string.settings_action_delete),
                     tint = palette.statusError,
                     modifier = Modifier.size(18.dp)
                 )
@@ -791,7 +791,7 @@ private fun ThemeWallpaperCard(
                 )
                 Icon(
                     imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = if (isExpanded) "折叠" else "展开",
+                    contentDescription = if (isExpanded) stringResource(R.string.info_collapse) else stringResource(R.string.info_expand),
                     tint = palette.textSecondary,
                     modifier = Modifier.size(22.dp)
                 )
@@ -899,7 +899,7 @@ private fun ThemeWallpaperCard(
 
 /**
  * 设置页第 4 张卡：隐私与安全。
- * 两个开关都是"上报即写盘"，写盘动作由设置页注入，卡片本身不碰 SettingsManager。
+ * 两个开关都是stringResource(R.string.settings_upload_immediate)，写盘动作由设置页注入，卡片本身不碰 SettingsManager。
  */
 @Composable
 private fun PrivacySecurityCard(
@@ -1014,7 +1014,7 @@ private fun LanguageCard(
                 )
                 Icon(
                     imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = if (isExpanded) "折叠" else "展开",
+                    contentDescription = if (isExpanded) stringResource(R.string.info_collapse) else stringResource(R.string.info_expand),
                     tint = palette.textSecondary,
                     modifier = Modifier.size(22.dp)
                 )
@@ -1141,7 +1141,7 @@ fun ServerEditDialog(
                     Toast.makeText(context, context.getString(R.string.msg_avatar_saved), Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                AppLog.e("SettingsScreen", e)
                 Toast.makeText(context, context.getString(R.string.msg_avatar_failed), Toast.LENGTH_SHORT).show()
             }
         }
@@ -1356,7 +1356,7 @@ fun ServerEditDialog(
                                 if (avatarBitmap != null) {
                                     Image(
                                         bitmap = avatarBitmap,
-                                        contentDescription = "服务器图标",
+                                        contentDescription = stringResource(R.string.settings_a11y_server_icon),
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
                                             .fillMaxSize()
@@ -1365,7 +1365,7 @@ fun ServerEditDialog(
                                 } else {
                                     Icon(
                                         painter = painterResource(id = R.drawable.ic_image),
-                                        contentDescription = "选择照片",
+                                        contentDescription = stringResource(R.string.settings_action_pick_photo),
                                         tint = accentColor,
                                         modifier = Modifier.size(22.dp)
                                     )
@@ -1386,7 +1386,7 @@ fun ServerEditDialog(
                             ) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_exclamation_circle),
-                                    contentDescription = "连接安全提示",
+                                    contentDescription = stringResource(R.string.cd_connection_warning),
                                     tint = editBadgeColor,
                                     modifier = Modifier.size(14.dp)
                                 )
@@ -1433,7 +1433,7 @@ fun ServerEditDialog(
                         IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
                             Icon(
                                 painter = painterResource(id = if (isPasswordVisible) R.drawable.ic_visibility else R.drawable.ic_visibility_off),
-                                contentDescription = "切换密码显示",
+                                contentDescription = stringResource(R.string.settings_a11y_toggle_password),
                                 tint = accentColor,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1485,7 +1485,7 @@ private fun backupTrackersToDownloads(context: Context, textContent: String): St
             }
         }
     } catch (e: Exception) {
-        e.printStackTrace()
+        AppLog.e("SettingsScreen", e)
     }
     return null
 }
@@ -1573,7 +1573,7 @@ fun AddCustomTrackerDialog(
                     Toast.makeText(context, context.getString(R.string.msg_restore_no_valid), Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                AppLog.e("SettingsScreen", e)
                 Toast.makeText(context, context.getString(R.string.msg_restore_read_failed), Toast.LENGTH_SHORT).show()
             }
         }

@@ -952,7 +952,7 @@ fun TorrentListScreen(
                         IconButton(onClick = { handlePickFile() }) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_file_open),
-                                contentDescription = "打开本地种子文件",
+                                contentDescription = stringResource(R.string.list_a11y_open_torrent_file),
                                 tint = palette.accent
                             )
                         }
@@ -1063,7 +1063,7 @@ private fun LiquidGlassFab(
             // 2. 顶层 100% 绝对清晰的白色 "+" 图标
             Icon(
                 imageVector = Icons.Default.Add,
-                contentDescription = "添加种子",
+                contentDescription = stringResource(R.string.list_action_add_torrent),
                 tint = Color.White,
                 modifier = Modifier
                     .size(26.dp)
@@ -1251,7 +1251,7 @@ fun QuickHrSlidingSelector(
 }
 
 /**
- * 删除弹窗里"同时删除数据"的默认勾选依据：只在 H&R 已经尘埃落定时才默认勾上。
+ * 删除弹窗里stringResource(R.string.list_action_delete_with_data)的默认勾选依据：只在 H&R 已经尘埃落定时才默认勾上。
  * 判定统一走 [TorrentCompletionRules]，和卡片上的 H&R 胶囊用同一套算法。
  */
 private fun isHrFinished(torrent: Torrent): Boolean = TorrentCompletionRules.isHrSettled(torrent)
@@ -1357,11 +1357,11 @@ private fun TorrentListPreviewScaffold(
 @androidx.compose.ui.tooling.preview.Preview(name = "主列表页 - 浅色模式", showBackground = true)
 @Composable
 fun TorrentListScreen_Light_Preview() {
-    TorrentListPreviewScaffold(isDark = false, titleText = "全部任务", sizeText = "58.5 GB", altSpeedEnabled = false)
+    TorrentListPreviewScaffold(isDark = false, titleText = stringResource(R.string.list_title_all), sizeText = "58.5 GB", altSpeedEnabled = false)
 }
 
 @androidx.compose.ui.tooling.preview.Preview(name = "主列表页 - 深色模式", showBackground = true)
 @Composable
 fun TorrentListScreen_Dark_Preview() {
-    TorrentListPreviewScaffold(isDark = true, titleText = "正在下载", sizeText = "44.2 GB", altSpeedEnabled = true)
+    TorrentListPreviewScaffold(isDark = true, titleText = stringResource(R.string.list_filter_downloading), sizeText = "44.2 GB", altSpeedEnabled = true)
 }

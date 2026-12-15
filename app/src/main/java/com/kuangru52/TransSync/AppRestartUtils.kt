@@ -24,7 +24,7 @@ object AppRestartUtils {
                 exitProcess(0)
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            AppLog.e("AppRestart", e)
         }
     }
 }

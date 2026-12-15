@@ -1,8 +1,24 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+
+/**
+ * 发布签名从 local.properties 读取（不进仓库）：
+ * TRANSSYNC_STORE_FILE / TRANSSYNC_STORE_PASSWORD / TRANSSYNC_KEY_ALIAS / TRANSSYNC_KEY_PASSWORD
+ * 没配时回落到 debug 签名，保证任何人 clone 下来都能直接 assembleRelease 出可安装包。
+ */
+val signingProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        runCatching { file.inputStream().use { stream -> load(stream) } }
+    }
+}
+val releaseStoreFile = signingProps.getProperty("TRANSSYNC_STORE_FILE")?.let { rootProject.file(it) }
+val hasReleaseSigning = releaseStoreFile?.exists() == true
 
 android {
     namespace = "com.kuangru52.transsync"
@@ -18,6 +34,17 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = signingProps.getProperty("TRANSSYNC_STORE_PASSWORD")
+                keyAlias = signingProps.getProperty("TRANSSYNC_KEY_ALIAS")
+                keyPassword = signingProps.getProperty("TRANSSYNC_KEY_PASSWORD")
+            }
+        }
+    }
+
     applicationVariants.all {
         outputs.all {
             val outputImpl = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
@@ -31,17 +58,35 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // 开 R8 与资源压缩：release 包体积、反编译成本、启动时的解释执行开销都会明显下降。
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 
     lint {
-        checkReleaseBuilds = false
-        abortOnError = false
+        // release 也跑 lint，并把 error 级别当失败；warning 仍然只报告不阻断，避免历史告警挡住发布。
+        checkReleaseBuilds = true
+        abortOnError = true
+        warningsAsErrors = false
+        checkDependencies = false
+    }
+
+    testOptions {
+        unitTests {
+            // 客户端拦截器里会打 android.util.Log，JVM 单测里返回默认值即可，
+            // 否则网络层契约测试会直接抛 "not mocked"。
+            isReturnDefaultValues = true
+        }
     }
 
     buildFeatures {

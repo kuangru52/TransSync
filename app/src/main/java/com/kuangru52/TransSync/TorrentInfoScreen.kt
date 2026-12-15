@@ -227,7 +227,7 @@ fun TorrentInfoScreen(
                                 if (!activeTorrent.files.isNullOrEmpty()) {
                                     Icon(
                                         imageVector = if (isFileTreeExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                                        contentDescription = if (isFileTreeExpanded) "收起文件列表" else "展开文件列表",
+                                        contentDescription = if (isFileTreeExpanded) stringResource(R.string.info_collapse_file_tree) else stringResource(R.string.info_expand_file_tree),
                                         tint = secondaryTextColor,
                                         modifier = Modifier
                                             .padding(start = 4.dp)
@@ -258,13 +258,13 @@ fun TorrentInfoScreen(
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                InfoGridCell("总大小", FormatUtils.formatSize(activeTorrent.totalSize), secondaryTextColor, MetricColors.size(isDark), Modifier.weight(1f))
-                                InfoGridCell("分享率", String.format(Locale.US, "%.2f", activeTorrent.uploadRatio), secondaryTextColor, MetricColors.ratio(activeTorrent.uploadRatio.toFloat(), isDark), Modifier.weight(1f))
+                                InfoGridCell(stringResource(R.string.info_label_total_size), FormatUtils.formatSize(activeTorrent.totalSize), secondaryTextColor, MetricColors.size(isDark), Modifier.weight(1f))
+                                InfoGridCell(stringResource(R.string.info_label_ratio), String.format(Locale.US, "%.2f", activeTorrent.uploadRatio), secondaryTextColor, MetricColors.ratio(activeTorrent.uploadRatio.toFloat(), isDark), Modifier.weight(1f))
                             }
                             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                 val percent = (activeTorrent.percentDone * 100).toInt()
-                                InfoGridCell("已下载", "${FormatUtils.formatSize(activeTorrent.downloadedEver)} ($percent%)", secondaryTextColor, palette.statusDownloading, Modifier.weight(1f))
-                                InfoGridCell("已上传", FormatUtils.formatSize(activeTorrent.uploadedEver), secondaryTextColor, palette.statusSeeding, Modifier.weight(1f))
+                                InfoGridCell(stringResource(R.string.info_label_downloaded), "${FormatUtils.formatSize(activeTorrent.downloadedEver)} ($percent%)", secondaryTextColor, palette.statusDownloading, Modifier.weight(1f))
+                                InfoGridCell(stringResource(R.string.info_label_uploaded), FormatUtils.formatSize(activeTorrent.uploadedEver), secondaryTextColor, palette.statusSeeding, Modifier.weight(1f))
                             }
                             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                 val trackerStat = activeTorrent.trackerStats?.firstOrNull { (it.hasScraped) || (it.seederCount > 0) || (it.leecherCount > 0) || (it.downloadCount > 0) }
@@ -282,8 +282,8 @@ fun TorrentInfoScreen(
 
                                 val seedTimeText = FormatUtils.formatDuration(activeTorrent.secondsSeeding)
 
-                                InfoGridCell("做种 / 下载 / 完成", swarmText, secondaryTextColor, MetricColors.swarm(isDark), Modifier.weight(1f))
-                                InfoGridCell("做种时间", seedTimeText, secondaryTextColor, MetricColors.duration(isDark), Modifier.weight(1f))
+                                InfoGridCell(stringResource(R.string.info_label_swarm), swarmText, secondaryTextColor, MetricColors.swarm(isDark), Modifier.weight(1f))
+                                InfoGridCell(stringResource(R.string.info_label_seed_time), seedTimeText, secondaryTextColor, MetricColors.duration(isDark), Modifier.weight(1f))
                             }
                         }
                     }
@@ -305,7 +305,7 @@ fun TorrentInfoScreen(
                                     .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("下载目录", fontSize = 12.sp, color = secondaryTextColor, modifier = Modifier.width(90.dp))
+                                Text(stringResource(R.string.info_label_download_dir), fontSize = 12.sp, color = secondaryTextColor, modifier = Modifier.width(90.dp))
                                 Text(
                                     text = activeTorrent.downloadDir ?: "",
                                     fontSize = 13.sp,
@@ -320,7 +320,7 @@ fun TorrentInfoScreen(
                                 ) {
                                     Icon(
                                         painter = painterResource(id = R.drawable.ic_file_open),
-                                        contentDescription = "修改保存位置",
+                                        contentDescription = stringResource(R.string.info_action_change_location),
                                         tint = secondaryTextColor,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -328,7 +328,8 @@ fun TorrentInfoScreen(
                             }
 
                             // Tracker 行 (仅显示有效域名，若有多个 Tracker 自动分多行展示)
-                            val displayTrackerDomain = remember(activeTorrent) {
+                            val noneTextForTracker = stringResource(R.string.info_value_none)
+                            val displayTrackerDomain = remember(activeTorrent, noneTextForTracker) {
                                 val realTrackers = activeTorrent.trackers?.mapNotNull {
                                     if (it.announce.isNotBlank() && !it.announce.startsWith("**") && !it.announce.contains("[DHT]") && !it.announce.contains("[PeX]") && !it.announce.contains("[LSD]")) it.announce else null
                                 } ?: emptyList()
@@ -348,7 +349,7 @@ fun TorrentInfoScreen(
                                         }
                                     }.distinct().joinToString("\n")
                                 } else {
-                                    "无"
+                                    noneTextForTracker
                                 }
                             }
 
@@ -376,7 +377,7 @@ fun TorrentInfoScreen(
                                 ) {
                                     Icon(
                                         painter = painterResource(id = R.drawable.ic_edit),
-                                        contentDescription = "编辑 Tracker",
+                                        contentDescription = stringResource(R.string.info_action_edit_tracker),
                                         tint = secondaryTextColor,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -400,7 +401,7 @@ fun TorrentInfoScreen(
                                         .padding(vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("错误信息", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.statusError, modifier = Modifier.width(90.dp))
+                                    Text(stringResource(R.string.info_label_error), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.statusError, modifier = Modifier.width(90.dp))
                                     Text(
                                         text = activeTorrent.errorString,
                                         fontSize = 13.sp,
@@ -423,16 +424,16 @@ fun TorrentInfoScreen(
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             val etaText = when {
-                                activeTorrent.percentDone >= 1.0 -> "已完成"
-                                activeTorrent.eta == null || activeTorrent.eta < 0L -> "未知"
-                                activeTorrent.eta == 0L -> "已完成"
+                                activeTorrent.percentDone >= 1.0 -> stringResource(R.string.info_value_completed)
+                                activeTorrent.eta == null || activeTorrent.eta < 0L -> stringResource(R.string.info_value_unknown)
+                                activeTorrent.eta == 0L -> stringResource(R.string.info_value_completed)
                                 else -> FormatUtils.formatDuration(activeTorrent.eta, withSeconds = true)
                             }
 
-                            InfoRow("预计剩余", etaText, secondaryTextColor, if (activeTorrent.percentDone >= 1.0) palette.statusSeeding else if ((activeTorrent.eta ?: -1L) > 0L) MetricColors.duration(isDark) else primaryTextColor)
-                            InfoRow("添加日期", FormatUtils.formatDate(activeTorrent.addedDate), secondaryTextColor, MetricColors.date(isDark))
-                            InfoRow("完成日期", if (activeTorrent.doneDate > 0) FormatUtils.formatDate(activeTorrent.doneDate) else "未完成", secondaryTextColor, if (activeTorrent.doneDate > 0) MetricColors.date(isDark) else secondaryTextColor)
-                            InfoRow("最后活动", if (activeTorrent.activityDate > 0) FormatUtils.formatDate(activeTorrent.activityDate) else "未活动", secondaryTextColor, if (activeTorrent.activityDate > 0) MetricColors.date(isDark) else secondaryTextColor)
+                            InfoRow(stringResource(R.string.info_label_eta), etaText, secondaryTextColor, if (activeTorrent.percentDone >= 1.0) palette.statusSeeding else if ((activeTorrent.eta ?: -1L) > 0L) MetricColors.duration(isDark) else primaryTextColor)
+                            InfoRow(stringResource(R.string.info_label_added_date), FormatUtils.formatDate(activeTorrent.addedDate), secondaryTextColor, MetricColors.date(isDark))
+                            InfoRow(stringResource(R.string.info_label_done_date), if (activeTorrent.doneDate > 0) FormatUtils.formatDate(activeTorrent.doneDate) else stringResource(R.string.info_value_incomplete), secondaryTextColor, if (activeTorrent.doneDate > 0) MetricColors.date(isDark) else secondaryTextColor)
+                            InfoRow(stringResource(R.string.info_label_last_activity), if (activeTorrent.activityDate > 0) FormatUtils.formatDate(activeTorrent.activityDate) else stringResource(R.string.info_value_inactive), secondaryTextColor, if (activeTorrent.activityDate > 0) MetricColors.date(isDark) else secondaryTextColor)
                         }
                     }
                 }
@@ -654,7 +655,7 @@ fun TorrentFileTreeView(
                     if (node.isFolder) {
                         Icon(
                             painter = painterResource(id = if (isExpanded) R.drawable.ic_arrow_down else R.drawable.ic_arrow_right),
-                            contentDescription = if (isExpanded) "折叠" else "展开",
+                            contentDescription = if (isExpanded) stringResource(R.string.info_collapse) else stringResource(R.string.info_expand),
                             tint = secondaryTextColor,
                             modifier = Modifier
                                 .size(16.dp)
@@ -716,7 +717,7 @@ fun TorrentFileTreeView(
                             ) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_file_open),
-                                    contentDescription = "全文件名",
+                                    contentDescription = stringResource(R.string.info_full_file_name),
                                     tint = palette.accent,
                                     modifier = Modifier
                                         .size(18.dp)
@@ -785,13 +786,29 @@ fun HrStatusInfoRow(
     val hrLabel = torrent.labels?.find { it.startsWith("HR:") }
     val hours = if (hrLabel != null) (hrLabel.substringAfter("HR:").toDoubleOrNull() ?: 0.0) else 0.0
 
-    val (statusText, isCompleted) = remember(torrent) {
+    // stringResource 只能在 @Composable 作用域取，先取出来再进 remember
+    val noneText = stringResource(R.string.info_hr_none)
+    val passedText = stringResource(R.string.info_hr_passed)
+    val graceText = stringResource(R.string.info_hr_grace)
+    val incompleteFormat = stringResource(R.string.info_hr_incomplete_need)
+    val daysFormat = stringResource(R.string.info_hr_remaining_days)
+    val hoursFormat = stringResource(R.string.info_hr_remaining_hours)
+
+    val (statusText, isCompleted) = remember(
+        torrent,
+        noneText,
+        passedText,
+        graceText,
+        incompleteFormat,
+        daysFormat,
+        hoursFormat
+    ) {
         if (hours <= 0.0) {
-            "无考核" to false
+            noneText to false
         } else if (torrent.percentDone < 1.0) {
             val d = (hours / 24.0)
             val dStr = if (d == d.toInt().toDouble()) d.toInt().toString() else String.format(Locale.US, "%.1f", d)
-            "未完成 (需做种 $dStr 天)" to false
+            String.format(Locale.US, incompleteFormat, dStr) to false
         } else {
             val doneDateMs = torrent.doneDate * 1000L
             val currentTime = System.currentTimeMillis()
@@ -801,7 +818,7 @@ fun HrStatusInfoRow(
             val bufferMs = 30 * 60 * 1000L
 
             if (remainingMs <= -bufferMs) {
-                "已满足 (考核通过)" to true
+                passedText to true
             } else if (remainingMs > 0) {
                 val totalMins = remainingMs / (60 * 1000L)
                 val hrs = totalMins / 60
@@ -809,13 +826,13 @@ fun HrStatusInfoRow(
                 val text = if (hrs >= 24) {
                     val days = hrs / 24
                     val h = hrs % 24
-                    "剩余 ${days}天 ${h}小时"
+                    String.format(Locale.US, daysFormat, days.toInt(), h.toInt())
                 } else {
-                    "剩余 ${hrs}小时 ${mins}分钟"
+                    String.format(Locale.US, hoursFormat, hrs.toInt(), mins.toInt())
                 }
                 text to false
             } else {
-                "缓冲期中" to false
+                graceText to false
             }
         }
     }
@@ -826,7 +843,7 @@ fun HrStatusInfoRow(
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("H&R 考核", fontSize = 12.sp, color = secondaryTextColor, modifier = Modifier.width(90.dp))
+        Text(stringResource(R.string.info_label_hr), fontSize = 12.sp, color = secondaryTextColor, modifier = Modifier.width(90.dp))
         Text(
             text = statusText,
             fontSize = 13.sp,
@@ -837,7 +854,7 @@ fun HrStatusInfoRow(
         if (isCompleted) {
             Icon(
                 painter = painterResource(id = R.drawable.ic_done),
-                contentDescription = "考核通过",
+                contentDescription = stringResource(R.string.info_hr_passed_desc),
                 tint = palette.statusSeeding,
                 modifier = Modifier.size(18.dp)
             )

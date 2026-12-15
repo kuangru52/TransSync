@@ -1,21 +1,33 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
+# TransSync R8 规则
 #
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# 这里的模型类是 Gson 反射解析的目标：字段名必须保留、字段不能被裁掉，
+# 否则 release 包里 JSON 解析会静默返回 null（debug 正常，只有 release 崩）。
+-keepattributes Signature, InnerClasses, EnclosingMethod, *Annotation*
+-keepattributes SourceFile, LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Transmission RPC 与 qBittorrent Web API 的数据实体
+-keep class com.kuangru52.transsync.RpcRequest { *; }
+-keep class com.kuangru52.transsync.RpcResponse { *; }
+-keep class com.kuangru52.transsync.TorrentListArguments { *; }
+-keep class com.kuangru52.transsync.Torrent { *; }
+-keep class com.kuangru52.transsync.TorrentFile { *; }
+-keep class com.kuangru52.transsync.Tracker { *; }
+-keep class com.kuangru52.transsync.TrackerStats { *; }
+-keep class com.kuangru52.transsync.Peer { *; }
+-keep class com.kuangru52.transsync.Qbit* { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Retrofit 服务接口靠泛型签名 + 注解工作
+-keep,allowobfuscation interface com.kuangru52.transsync.*ApiService
+-keep,allowobfuscation interface * {
+    @retrofit2.http.* <methods>;
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# OkHttp / Retrofit 的可选依赖，缺失时不要报错
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn retrofit2.**
+-dontwarn javax.annotation.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**

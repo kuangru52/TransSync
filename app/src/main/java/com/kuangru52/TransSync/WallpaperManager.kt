@@ -82,7 +82,7 @@ object WallpaperManager {
                 }
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            AppLog.e("Wallpaper", e)
         }
         return@withContext null
     }
@@ -175,11 +175,11 @@ object WallpaperManager {
                         decodeSampledUri(context, uri, targetWidth, targetHeight)
                     }?.let { return@withContext it }
                 } catch (e: Exception) {
-                    e.printStackTrace()
+                    AppLog.e("Wallpaper", e)
                 }
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            AppLog.e("Wallpaper", e)
         }
         return@withContext null
     }
