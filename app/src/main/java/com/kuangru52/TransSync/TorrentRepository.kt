@@ -1,7 +1,6 @@
 package com.kuangru52.transsync
 
 import com.google.gson.Gson
-import com.google.gson.JsonObject
 import retrofit2.Call
 import retrofit2.Callback as RetrofitCallback
 import retrofit2.Response
@@ -23,8 +22,14 @@ class TorrentRepository {
 
     data class TorrentListResult(val torrents: List<Torrent>)
 
-    /** 每个服务端的种子镜像：hash -> 合并后的完整 JSON。增量同步只补变化字段，靠它还原完整对象。 */
-    private val qbMirrors = ConcurrentHashMap<String, ConcurrentHashMap<String, JsonObject>>()
+    /**
+     * 每个服务端的种子镜像：hash -> 强类型快照。
+     *
+     * 增量同步只补变化字段，靠它还原完整对象。这里存 [QbitTorrentInfo] 而不是 Gson 的
+     * `JsonObject` 树：字段固定、字符串可共享，2552 个种子省下来的常驻内存很可观，
+     * 合并逻辑见 [QbitSyncMerge]。
+     */
+    private val qbMirrors = ConcurrentHashMap<String, ConcurrentHashMap<String, QbitTorrentInfo>>()
     private val qbRidCache = ConcurrentHashMap<String, Int>()
     private val qbMainDataUnsupported = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val gson = Gson()
@@ -126,11 +131,10 @@ class TorrentRepository {
                             return
                         }
                         val mirror = qbMirrorOf(origin)
-                        body.torrents_removed?.forEach { mirror.remove(it.lowercase(Locale.ROOT)) }
-                        body.torrents?.forEach { (hash, patch) ->
-                            val key = hash.lowercase(Locale.ROOT)
-                            val merged = mirror.getOrPut(key) { JsonObject() }
-                            patch.entrySet().forEach { (name, value) -> merged.add(name, value) }
+                        val dropped = QbitSyncMerge.apply(mirror, body.torrents_removed, body.torrents, gson)
+                        if (dropped > 0) {
+                            // 以前这里静默吞异常，种子会"凭空少几个"且没有任何线索，至少留一条可查的记录。
+                            AppLog.w("TorrentRepository", "qB 增量同步有 $dropped 个种子解析失败，已跳过本轮更新")
                         }
                         callback.onSuccess(TorrentListResult(qbMirrorToTorrents(origin)))
                         body.server_state?.let {
@@ -181,9 +185,8 @@ class TorrentRepository {
                 val mirror = qbMirrorOf(origin)
                 mirror.clear()
                 infos.forEach { info ->
-                    if (info.hash.isNotEmpty()) {
-                        mirror[info.hash.lowercase(Locale.ROOT)] = gson.toJsonTree(info).asJsonObject
-                    }
+                    val key = info.hash.lowercase(Locale.ROOT)
+                    if (key.isNotEmpty()) mirror[key] = info
                 }
                 callback.onSuccess(TorrentListResult(infos.map { QbitMapper.mapToTorrent(it) }))
                 // 列表与速度统计分离：速度接口较慢或失败时，不阻塞种子列表展示。
@@ -211,13 +214,11 @@ class TorrentRepository {
         })
     }
 
-    private fun qbMirrorOf(origin: String): ConcurrentHashMap<String, JsonObject> =
+    private fun qbMirrorOf(origin: String): ConcurrentHashMap<String, QbitTorrentInfo> =
         qbMirrors.getOrPut(origin) { ConcurrentHashMap() }
 
     private fun qbMirrorToTorrents(origin: String): List<Torrent> =
-        qbMirrorOf(origin).values.mapNotNull { snapshot ->
-            runCatching { gson.fromJson(snapshot, QbitTorrentInfo::class.java) }.getOrNull()
-        }.filter { it.hash.isNotEmpty() }.map { QbitMapper.mapToTorrent(it) }
+        qbMirrorOf(origin).values.map { QbitMapper.mapToTorrent(it) }
 
     private fun fetchTransmission(
         rpcUrl: String,
