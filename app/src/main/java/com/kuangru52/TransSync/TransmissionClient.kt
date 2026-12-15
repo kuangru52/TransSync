@@ -1,6 +1,5 @@
 package com.kuangru52.transsync
 
-import android.util.Log
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -17,7 +16,6 @@ import java.util.concurrent.ConcurrentHashMap
  * - 使用 Android 平台 TLS 证书验证与 HTTP Basic Auth 基础认证；用户安装的 CA 证书可受信任。
  */
 object TransmissionClient {
-    private const val TAG = "TransmissionClient"
     private val serviceCache = ConcurrentHashMap<String, TransmissionService>()
     private val sessionIds = ConcurrentHashMap<String, String>()
 
@@ -31,7 +29,8 @@ object TransmissionClient {
      */
     fun getService(rpcUrl: String, user: String, pass: String): TransmissionService {
         val baseUrl = rpcUrl.substringBefore("/transmission/rpc") + "/"
-        val cacheKey = "$baseUrl|$user|$pass"
+        // 用凭据指纹而不是明文密码做缓存键：改密码后仍能区分新旧实例，但堆里不再留明文。
+        val cacheKey = "$baseUrl|${CredentialKey.of(user, pass)}"
         return serviceCache.getOrPut(cacheKey) {
             createService(baseUrl, user, pass)
         }
@@ -48,13 +47,7 @@ object TransmissionClient {
     }
 
     private fun getOkHttpClient(baseUrl: String, user: String, pass: String): OkHttpClient {
-        val logging = HttpLoggingInterceptor { message ->
-            Log.d(TAG, "OkHttp: $message")
-        }.apply {
-            level = HttpLoggingInterceptor.Level.BASIC
-        }
-        
-        return OkHttpClient.Builder()
+        val builder = OkHttpClient.Builder()
             .connectTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .writeTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
@@ -89,7 +82,15 @@ object TransmissionClient {
                 }
                 response
             }
-            .addInterceptor(logging)
-            .build()
+
+        // 只在 debug 包挂请求日志：release 包里这一条会把 NAS 域名、端口和 RPC 路径
+        // 每 5 秒写一行到 logcat，等于把私有地址白送给任何能抓日志的工具。
+        if (BuildConfig.DEBUG) {
+            builder.addInterceptor(
+                HttpLoggingInterceptor { message -> AppLog.d("OkHttp", message) }
+                    .apply { level = HttpLoggingInterceptor.Level.BASIC },
+            )
+        }
+        return builder.build()
     }
 }

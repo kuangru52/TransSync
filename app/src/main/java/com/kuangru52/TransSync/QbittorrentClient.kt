@@ -292,8 +292,8 @@ object QbitAuthenticatedRequest {
     private val pendingLock = Any()
     private val pendingAuthentications = mutableMapOf<String, MutableList<Pair<() -> Unit, (Throwable) -> Unit>>>()
 
-    /** 已建立的有效会话（按 origin + 账号隔离），避免每次轮询都重新登录。 */
-    private data class SessionKey(val origin: String, val user: String, val pass: String)
+    /** 已建立的有效会话（按 origin + 账号指纹隔离），避免每次轮询都重新登录。 */
+    private data class SessionKey(val origin: String, val user: String, val credentialKey: String)
 
     private const val SESSION_TTL_MS = 10 * 60 * 1000L
     private val authenticatedUntil = ConcurrentHashMap<SessionKey, Long>()
@@ -317,7 +317,11 @@ object QbitAuthenticatedRequest {
 
         // 会话仍有效时直接放行：qBittorrent 的 login 是真实请求，5 秒轮询下没有缓存
         // 会变成每分钟几十次登录，既浪费往返也会让服务端日志/风控很难看。
-        val sessionKey = SessionKey(QBittorrentClient.originOf(service), username, password)
+        val sessionKey = SessionKey(
+            QBittorrentClient.originOf(service),
+            username,
+            CredentialKey.of(username, password),
+        )
         val validUntil = authenticatedUntil[sessionKey]
         if ((validUntil != null) && (validUntil > System.currentTimeMillis())) {
             onAuthenticated()
@@ -325,7 +329,7 @@ object QbitAuthenticatedRequest {
         }
 
         // 同一 Retrofit 服务的并发请求共享一次登录，避免同时刷新 SID。
-        val key = "${System.identityHashCode(service)}:${username.hashCode()}:${password.hashCode()}"
+        val key = "${System.identityHashCode(service)}:${sessionKey.credentialKey}"
         val shouldStartLogin = synchronized(pendingLock) {
             val existing = pendingAuthentications[key]
             if (existing != null) {
