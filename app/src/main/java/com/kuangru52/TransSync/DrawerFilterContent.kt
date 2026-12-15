@@ -143,7 +143,6 @@ fun DrawerFilterContent(
     )
 
     val palette = appPalette(isDark)
-    val unselectedTextColor = palette.textPrimary
     val dividerGlowColor = if (isDark) palette.accent.copy(alpha = 0.35f) else palette.accent.copy(alpha = 0.18f)
 
 
@@ -294,7 +293,7 @@ fun DrawerFilterContent(
                                 text = "[$sizeText]",
                                 style = TextStyle(
                                     fontSize = 12.sp,
-                                    color = unselectedTextColor.copy(alpha = 0.75f)
+                                    color = if (hasData) categoryColor.copy(alpha = 0.85f) else palette.textTertiary
                                 )
                             )
                         }

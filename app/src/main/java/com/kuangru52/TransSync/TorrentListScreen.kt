@@ -534,6 +534,7 @@ fun TorrentListScreen(
                 FloatingTopControls(
                     titleText = getFilterTitleText(currentFilter),
                     sizeText = FormatUtils.formatSize(totalSize),
+                    titleAccent = FilterColors.forFilter(currentFilter, isDark),
                     altSpeedEnabled = altSpeedEnabled,
                     selectedCount = selectedIds.size,
                     drawerSlideRatio = drawerSlideRatio,

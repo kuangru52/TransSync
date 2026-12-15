@@ -199,6 +199,7 @@ fun FloatingTopControls(
     altSpeedEnabled: Boolean,
     selectedCount: Int,
     modifier: Modifier = Modifier,
+    titleAccent: Color? = null,
     drawerSlideRatio: () -> Float = { 0f },
     backdropLayer: GraphicsLayer? = null,
     onMenuClick: () -> Unit,
@@ -218,6 +219,8 @@ fun FloatingTopControls(
     val palette = appPalette(isDark)
     val barBorderColor = palette.border
     val textColor = palette.textPrimary
+    // 标题跟随侧边栏当前分类的语义色（"All 是靛蓝、Error 是红"），没传就退回常规白字。
+    val titleColor = titleAccent ?: textColor
 
     Row(
         modifier = modifier
@@ -259,7 +262,7 @@ fun FloatingTopControls(
                         style = TextStyle(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = textColor,
+                            color = titleColor,
                         ),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -267,7 +270,7 @@ fun FloatingTopControls(
                         text = "($sizeText)",
                         style = TextStyle(
                             fontSize = 13.sp,
-                            color = palette.textSecondary,
+                            color = if (titleAccent != null) titleColor.copy(alpha = 0.72f) else palette.textSecondary,
                         ),
                     )
                 }

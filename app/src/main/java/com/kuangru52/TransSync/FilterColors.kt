@@ -35,6 +35,15 @@ object FilterColors {
         else -> pair(226f, 0.55f, 0.72f, 0.60f, 0.44f, isDark) // All
     }
 
+    /**
+     * 按抽屉里真正选中的 filter 字符串取色（含 tracker:xxx / label:xxx 前缀）。
+     * 列表页顶栏标题、详情页等处复用，保证"侧边栏是什么颜色，顶栏就是什么颜色"。
+     */
+    fun forFilter(filter: String, isDark: Boolean): Color = when {
+        filter.startsWith("tracker:") -> TrackerColors.of(filter.substringAfter("tracker:"), isDark).text
+        else -> status(filter, isDark)
+    }
+
     /** 选中行的底色 / 描边：同色系的低透明度，和 Tracker 胶囊保持同一套观感。 */
     fun rowFill(key: String, isDark: Boolean, selected: Boolean): Color {
         val base = status(key, isDark)
