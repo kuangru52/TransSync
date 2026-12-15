@@ -10,14 +10,14 @@ import retrofit2.Response
  */
 class TorrentMaintenanceRepository {
     interface Callback {
-        fun onComplete(success: Boolean, message: String? = null)
+        fun onComplete(success: Boolean, error: AppError? = null)
     }
 
     fun rename(server: ServerConfig, username: String, password: String, torrentId: Int,
                torrentHash: String, currentName: String, newName: String, callback: Callback): TorrentRepository.RequestHandle {
-        if (newName.isBlank()) return invalid(callback, "种子名称不能为空")
+        if (newName.isBlank()) return invalid(callback, AppError(R.string.err_rename_name_empty))
         if (server.clientType == ServerConfig.CLIENT_QBITTORRENT) {
-            if (torrentHash.isBlank()) return invalid(callback, "缺少 qBittorrent 种子 Hash，已取消重命名")
+            if (torrentHash.isBlank()) return invalid(callback, AppError(R.string.err_qb_hash_missing_rename))
             val api = QBittorrentClient.getService(server.rpcUrl)
             return qbit(api, username, password, { api.renameTorrent(torrentHash, newName) }, callback)
         }
@@ -27,9 +27,9 @@ class TorrentMaintenanceRepository {
 
     fun delete(server: ServerConfig, username: String, password: String, ids: List<Int>, hashes: List<String>,
                deleteData: Boolean, callback: Callback): TorrentRepository.RequestHandle {
-        if (ids.isEmpty()) return invalid(callback, "没有选择种子")
+        if (ids.isEmpty()) return invalid(callback, AppError(R.string.err_no_torrents_selected))
         if (server.clientType == ServerConfig.CLIENT_QBITTORRENT) {
-            val safeHashes = TorrentMaintenanceRules.validateHashes(ids.size, hashes) ?: return invalid(callback, "种子 Hash 不完整或存在重复，已取消删除")
+            val safeHashes = TorrentMaintenanceRules.validateHashes(ids.size, hashes) ?: return invalid(callback, AppError(R.string.err_hash_incomplete_delete))
             val api = QBittorrentClient.getService(server.rpcUrl)
             return qbit(api, username, password, { api.deleteTorrents(safeHashes.joinToString("|"), deleteData) }, callback)
         }
@@ -39,9 +39,9 @@ class TorrentMaintenanceRepository {
 
     fun setLocation(server: ServerConfig, username: String, password: String, ids: List<Int>, hashes: List<String>,
                     location: String, moveData: Boolean, callback: Callback): TorrentRepository.RequestHandle {
-        if (ids.isEmpty() || location.isBlank()) return invalid(callback, "种子列表或保存路径为空")
+        if (ids.isEmpty() || location.isBlank()) return invalid(callback, AppError(R.string.err_ids_or_path_empty))
         if (server.clientType == ServerConfig.CLIENT_QBITTORRENT) {
-            val safeHashes = TorrentMaintenanceRules.validateHashes(ids.size, hashes) ?: return invalid(callback, "种子 Hash 不完整或存在重复，已取消修改保存位置")
+            val safeHashes = TorrentMaintenanceRules.validateHashes(ids.size, hashes) ?: return invalid(callback, AppError(R.string.err_hash_incomplete_location))
             val api = QBittorrentClient.getService(server.rpcUrl)
             return qbit(api, username, password, { api.setLocation(safeHashes.joinToString("|"), location) }, callback)
         }
@@ -51,10 +51,10 @@ class TorrentMaintenanceRepository {
 
     fun setHr(server: ServerConfig, username: String, password: String, ids: List<Int>, hashes: List<String>,
               days: Double, callback: Callback): TorrentRepository.RequestHandle {
-        if (ids.isEmpty() || days < 0 || !days.isFinite()) return invalid(callback, "H&R 天数或种子列表无效")
+        if (ids.isEmpty() || days < 0 || !days.isFinite()) return invalid(callback, AppError(R.string.err_hr_days_invalid))
         val hours = days * 24.0
         if (server.clientType == ServerConfig.CLIENT_QBITTORRENT) {
-            val safeHashes = TorrentMaintenanceRules.validateHashes(ids.size, hashes) ?: return invalid(callback, "种子 Hash 不完整或存在重复，已取消设置 H&R")
+            val safeHashes = TorrentMaintenanceRules.validateHashes(ids.size, hashes) ?: return invalid(callback, AppError(R.string.err_hash_incomplete_hr))
             if (hours <= 0) {
                 callback.onComplete(true)
                 return TorrentRepository.RequestHandle()
@@ -74,7 +74,7 @@ class TorrentMaintenanceRepository {
             return TorrentRepository.RequestHandle()
         }
         if (server.clientType == ServerConfig.CLIENT_QBITTORRENT) {
-            if (torrent.hash.isBlank()) return invalid(callback, "缺少 qBittorrent 种子 Hash，已取消 Tracker 修改")
+            if (torrent.hash.isBlank()) return invalid(callback, AppError(R.string.err_qb_hash_missing_tracker))
             val api = QBittorrentClient.getService(server.rpcUrl)
             val handle = TorrentRepository.RequestHandle()
             QbitAuthenticatedRequest.authenticate(api, username, password, onAuthenticated = {
@@ -87,10 +87,10 @@ class TorrentMaintenanceRepository {
                     call.enqueue(object : RetrofitCallback<String> {
                         override fun onResponse(call: Call<String>, response: Response<String>) {
                             if (!handle.isCancelled()) callback.onComplete(response.isSuccessful,
-                                if (response.isSuccessful) null else "Tracker 添加失败（HTTP ${response.code()}），此前删除的 Tracker 不会自动恢复")
+                                if (response.isSuccessful) null else AppError(R.string.err_tracker_add_http, response.code().toString()))
                         }
                         override fun onFailure(call: Call<String>, t: Throwable) {
-                            if (!handle.isCancelled()) callback.onComplete(false, "Tracker 添加失败：${t.message ?: "网络错误"}；此前删除的 Tracker 不会自动恢复")
+                            if (!handle.isCancelled()) callback.onComplete(false, AppError(R.string.err_tracker_add_failed, t.message))
                         }
                     })
                 }
@@ -103,16 +103,16 @@ class TorrentMaintenanceRepository {
                         override fun onResponse(call: Call<String>, response: Response<String>) {
                             if (!handle.isCancelled()) {
                                 if (response.isSuccessful) addTrackers()
-                                else callback.onComplete(false, "Tracker 删除失败（HTTP ${response.code()}），未继续添加")
+                                else callback.onComplete(false, AppError(R.string.err_tracker_remove_http, response.code().toString()))
                             }
                         }
                         override fun onFailure(call: Call<String>, t: Throwable) {
-                            if (!handle.isCancelled()) callback.onComplete(false, "Tracker 删除失败：${t.message ?: "网络错误"}")
+                            if (!handle.isCancelled()) callback.onComplete(false, AppError(R.string.err_tracker_remove_failed, t.message))
                         }
                     })
                 }
                 removeTrackers()
-            }, onFailure = { if (!handle.isCancelled()) callback.onComplete(false, "qBittorrent 登录失败：${it.message ?: "认证失败"}") })
+            }, onFailure = { if (!handle.isCancelled()) callback.onComplete(false, AppError(R.string.err_qb_login_failed, it.message)) })
             return handle
         }
 
@@ -135,13 +135,13 @@ class TorrentMaintenanceRepository {
             call.enqueue(object : RetrofitCallback<String> {
                 override fun onResponse(call: Call<String>, response: Response<String>) {
                     if (!handle.isCancelled()) callback.onComplete(response.isSuccessful,
-                        if (response.isSuccessful) null else "qBittorrent 操作失败（HTTP ${response.code()}）")
+                        if (response.isSuccessful) null else AppError(R.string.err_qb_action_http, response.code().toString()))
                 }
                 override fun onFailure(call: Call<String>, t: Throwable) {
-                    if (!handle.isCancelled()) callback.onComplete(false, "qBittorrent 操作失败：${t.message ?: "网络错误"}")
+                    if (!handle.isCancelled()) callback.onComplete(false, AppError(R.string.err_qb_action_failed, t.message))
                 }
             })
-        }, onFailure = { if (!handle.isCancelled()) callback.onComplete(false, "qBittorrent 登录失败：${it.message ?: "认证失败"}") })
+        }, onFailure = { if (!handle.isCancelled()) callback.onComplete(false, AppError(R.string.err_qb_login_failed, it.message)) })
         return handle
     }
 
@@ -155,18 +155,18 @@ class TorrentMaintenanceRepository {
             override fun onResponse(call: Call<RpcResponse<Map<String, Any>>>, response: Response<RpcResponse<Map<String, Any>>>) {
                 if (handle.isCancelled()) return
                 val ok = response.isSuccessful && response.body()?.result == "success"
-                callback.onComplete(ok, if (ok) null else "Transmission 操作失败：${response.body()?.result ?: "HTTP ${response.code()}"}")
+                callback.onComplete(ok, if (ok) null else AppError(R.string.err_tr_action_failed, response.body()?.result ?: "HTTP ${response.code()}"))
             }
             override fun onFailure(call: Call<RpcResponse<Map<String, Any>>>, t: Throwable) {
-                if (!handle.isCancelled()) callback.onComplete(false, "Transmission 操作失败：${t.message ?: "网络错误"}")
+                if (!handle.isCancelled()) callback.onComplete(false, AppError(R.string.err_tr_action_failed, t.message))
             }
         })
         return handle
     }
 
 
-    private fun invalid(callback: Callback, message: String): TorrentRepository.RequestHandle {
-        callback.onComplete(false, message)
+    private fun invalid(callback: Callback, error: AppError): TorrentRepository.RequestHandle {
+        callback.onComplete(false, error)
         return TorrentRepository.RequestHandle()
     }
 }

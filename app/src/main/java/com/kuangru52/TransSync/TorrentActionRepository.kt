@@ -8,7 +8,7 @@ import retrofit2.Response
 class TorrentActionRepository {
 
     interface Callback {
-        fun onComplete(success: Boolean, message: String? = null)
+        fun onComplete(success: Boolean, error: AppError? = null)
     }
 
     fun performBatchAction(
@@ -23,7 +23,7 @@ class TorrentActionRepository {
     ): TorrentRepository.RequestHandle {
         val handle = TorrentRepository.RequestHandle()
         if (rpcUrl.isBlank() || ids.isEmpty()) {
-            callback.onComplete(false, "服务器地址或种子列表为空")
+            callback.onComplete(false, AppError(R.string.err_server_or_ids_empty))
             return handle
         }
 
@@ -31,7 +31,7 @@ class TorrentActionRepository {
             val hashes = resolveSelectedHashes(ids, torrentsSnapshot)
             // 绝不能在 Hash 映射失败时退化成 all，否则可能误操作整台服务器的种子。
             if (hashes == null) {
-                callback.onComplete(false, "无法准确识别所选 qBittorrent 种子，已取消操作以避免误操作全部种子")
+                callback.onComplete(false, AppError(R.string.err_qb_ids_unresolved))
                 return handle
             }
             val service = QBittorrentClient.getService(rpcUrl)
@@ -40,7 +40,7 @@ class TorrentActionRepository {
                 onAuthenticated = {
                     if (!handle.isCancelled()) executeQbit(service, method, hashes.joinToString("|"), handle, callback)
                 },
-                onFailure = { error -> if (!handle.isCancelled()) callback.onComplete(false, "qBittorrent 登录失败：${error.message ?: "认证失败"}") },
+                onFailure = { error -> if (!handle.isCancelled()) callback.onComplete(false, AppError(R.string.err_qb_login_failed, error.message)) },
             )
             return handle
         }
@@ -52,10 +52,10 @@ class TorrentActionRepository {
             override fun onResponse(call: Call<RpcResponse<Map<String, Any>>>, response: Response<RpcResponse<Map<String, Any>>>) {
                 if (handle.isCancelled()) return
                 val success = response.isSuccessful && response.body()?.result == "success"
-                callback.onComplete(success, if (success) null else "Transmission 操作失败（HTTP ${response.code()}）")
+                callback.onComplete(success, if (success) null else AppError(R.string.err_tr_action_http, response.code().toString()))
             }
             override fun onFailure(call: Call<RpcResponse<Map<String, Any>>>, t: Throwable) {
-                if (!handle.isCancelled() && !call.isCanceled) callback.onComplete(false, "Transmission 操作失败：${t.message ?: "网络错误"}")
+                if (!handle.isCancelled() && !call.isCanceled) callback.onComplete(false, AppError(R.string.err_tr_action_failed, t.message))
             }
         })
         return handle
@@ -101,14 +101,14 @@ class TorrentActionRepository {
                 }
                 val fallback = fallbackCall(service, method, hashes)
                 if (fallback == null) {
-                    callback.onComplete(false, "qBittorrent 操作失败（HTTP ${response.code()}）")
+                    callback.onComplete(false, AppError(R.string.err_qb_action_http, response.code().toString()))
                 } else executeFallback(fallback, handle, callback)
             }
 
             override fun onFailure(call: Call<String>, t: Throwable) {
                 if (handle.isCancelled() || call.isCanceled) return
                 val fallback = fallbackCall(service, method, hashes)
-                if (fallback == null) callback.onComplete(false, "qBittorrent 操作失败：${t.message ?: "网络错误"}")
+                if (fallback == null) callback.onComplete(false, AppError(R.string.err_qb_action_failed, t.message))
                 else executeFallback(fallback, handle, callback)
             }
         })
@@ -125,10 +125,10 @@ class TorrentActionRepository {
         if (handle.isCancelled()) return
         call.enqueue(object : RetrofitCallback<String> {
             override fun onResponse(call: Call<String>, response: Response<String>) {
-                if (!handle.isCancelled()) callback.onComplete(response.isSuccessful, if (response.isSuccessful) null else "qBittorrent 备用操作失败（HTTP ${response.code()}）")
+                if (!handle.isCancelled()) callback.onComplete(response.isSuccessful, if (response.isSuccessful) null else AppError(R.string.err_qb_alt_action_http, response.code().toString()))
             }
             override fun onFailure(call: Call<String>, t: Throwable) {
-                if (!handle.isCancelled() && !call.isCanceled) callback.onComplete(false, "qBittorrent 备用操作失败：${t.message ?: "网络错误"}")
+                if (!handle.isCancelled() && !call.isCanceled) callback.onComplete(false, AppError(R.string.err_qb_alt_action_failed, t.message))
             }
         })
     }

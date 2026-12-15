@@ -14,7 +14,7 @@ class TorrentDetailRepository {
 
     interface Callback {
         fun onUpdated(torrent: Torrent, peers: List<Peer>?)
-        fun onError(message: String)
+        fun onError(error: AppError)
     }
 
     fun fetch(
@@ -28,7 +28,7 @@ class TorrentDetailRepository {
     ): TorrentRepository.RequestHandle {
         val handle = TorrentRepository.RequestHandle()
         if (rpcUrl.isBlank() || torrentId == -1 && torrentHash.isBlank()) {
-            callback.onError("服务器地址或种子标识无效")
+            callback.onError(AppError(R.string.err_detail_target_invalid))
             return handle
         }
 
@@ -67,7 +67,7 @@ class TorrentDetailRepository {
                     override fun onResponse(call: Call<List<QbitTorrentInfo>>, response: Response<List<QbitTorrentInfo>>) {
                         if (handle.isCancelled()) return
                         if (!response.isSuccessful) {
-                            callback.onError("qBittorrent 详情请求失败（HTTP ${response.code()}）")
+                            callback.onError(AppError(R.string.err_qb_detail_http, response.code().toString()))
                             return
                         }
                         val target = response.body().orEmpty().firstOrNull {
@@ -75,7 +75,7 @@ class TorrentDetailRepository {
                             else it.hash.lowercase().hashCode() == torrentId
                         }
                         if (target == null) {
-                            callback.onError("未找到对应的 qBittorrent 种子，请检查 Hash")
+                            callback.onError(AppError(R.string.err_qb_hash_not_found))
                             return
                         }
                         val state = AtomicReference(QbitMapper.mapToTorrent(target))
@@ -98,10 +98,10 @@ class TorrentDetailRepository {
                                     val peers = response.body()?.peers.orEmpty().map { (key, info) -> QbitMapper.mapPeer(key, info) }
                                     val updated = state.updateAndGet { it.copy(peers = peers) }
                                     callback.onUpdated(updated, peers)
-                                } else callback.onError("Peers 加载失败（HTTP ${response.code()}）")
+                                } else callback.onError(AppError(R.string.err_peers_http, response.code().toString()))
                             }
                             override fun onFailure(call: Call<QbitPeersResponse>, t: Throwable) {
-                                if (!handle.isCancelled() && !call.isCanceled) callback.onError("Peers 加载失败：${t.message ?: "网络错误"}")
+                                if (!handle.isCancelled() && !call.isCanceled) callback.onError(AppError(R.string.err_peers_failed, t.message))
                             }
                         })
 
@@ -113,10 +113,10 @@ class TorrentDetailRepository {
                                 if (response.isSuccessful) {
                                     val trackers = response.body().orEmpty()
                                     update { it.copy(trackers = trackers.map(QbitMapper::mapTracker), trackerStats = trackers.map(QbitMapper::mapTrackerStat)) }
-                                } else callback.onError("Tracker 加载失败（HTTP ${response.code()}）")
+                                } else callback.onError(AppError(R.string.err_tracker_load_http, response.code().toString()))
                             }
                             override fun onFailure(call: Call<List<QbitTrackerItem>>, t: Throwable) {
-                                if (!handle.isCancelled() && !call.isCanceled) callback.onError("Tracker 加载失败：${t.message ?: "网络错误"}")
+                                if (!handle.isCancelled() && !call.isCanceled) callback.onError(AppError(R.string.err_tracker_load_failed, t.message))
                             }
                         })
 
@@ -126,20 +126,20 @@ class TorrentDetailRepository {
                             override fun onResponse(call: Call<List<QbitFileInfo>>, response: Response<List<QbitFileInfo>>) {
                                 if (handle.isCancelled()) return
                                 if (response.isSuccessful) update { it.copy(files = response.body().orEmpty().map(QbitMapper::mapFile)) }
-                                else callback.onError("文件列表加载失败（HTTP ${response.code()}）")
+                                else callback.onError(AppError(R.string.err_files_http, response.code().toString()))
                             }
                             override fun onFailure(call: Call<List<QbitFileInfo>>, t: Throwable) {
-                                if (!handle.isCancelled() && !call.isCanceled) callback.onError("文件列表加载失败：${t.message ?: "网络错误"}")
+                                if (!handle.isCancelled() && !call.isCanceled) callback.onError(AppError(R.string.err_files_failed, t.message))
                             }
                         })
                     }
 
                     override fun onFailure(call: Call<List<QbitTorrentInfo>>, t: Throwable) {
-                        if (!handle.isCancelled() && !call.isCanceled) callback.onError("qBittorrent 详情请求失败：${t.message ?: "网络错误"}")
+                        if (!handle.isCancelled() && !call.isCanceled) callback.onError(AppError(R.string.err_qb_detail_failed, t.message))
                     }
                 })
             },
-            onFailure = { error -> if (!handle.isCancelled()) callback.onError("qBittorrent 登录失败：${error.message ?: "请检查账号密码"}") },
+            onFailure = { error -> if (!handle.isCancelled()) callback.onError(AppError(R.string.err_qb_login_failed, error.message)) },
         )
     }
 
@@ -165,20 +165,20 @@ class TorrentDetailRepository {
             override fun onResponse(call: Call<RpcResponse<TorrentListArguments>>, response: Response<RpcResponse<TorrentListArguments>>) {
                 if (handle.isCancelled()) return
                 if (!response.isSuccessful) {
-                    callback.onError("Transmission 详情请求失败（HTTP ${response.code()}）")
+                    callback.onError(AppError(R.string.err_tr_detail_http, response.code().toString()))
                     return
                 }
                 val body = response.body()
                 if (body == null || body.result != "success") {
-                    callback.onError("Transmission 返回了无效的详情数据")
+                    callback.onError(AppError(R.string.err_tr_detail_invalid))
                     return
                 }
                 val torrent = body.arguments.torrents.firstOrNull()
-                if (torrent == null) callback.onError("未找到对应的 Transmission 种子")
+                if (torrent == null) callback.onError(AppError(R.string.err_tr_torrent_not_found))
                 else callback.onUpdated(torrent, torrent.peers.orEmpty())
             }
             override fun onFailure(call: Call<RpcResponse<TorrentListArguments>>, t: Throwable) {
-                if (!handle.isCancelled() && !call.isCanceled) callback.onError("Transmission 详情请求失败：${t.message ?: "网络错误"}")
+                if (!handle.isCancelled() && !call.isCanceled) callback.onError(AppError(R.string.err_tr_detail_failed, t.message))
             }
         })
     }

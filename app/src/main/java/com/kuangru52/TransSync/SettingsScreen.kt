@@ -1117,7 +1117,7 @@ fun ServerEditDialog(
     val isDark = isSystemInDarkTheme()
 
     var clientTypeInput by remember { mutableStateOf(initialServer?.clientType ?: ServerConfig.CLIENT_TRANSMISSION) }
-    var aliasInput by remember { mutableStateOf(initialServer?.alias ?: "家中NAS") }
+    var aliasInput by remember { mutableStateOf(initialServer?.alias ?: context.getString(R.string.default_server_alias)) }
     var rpcUrlInput by remember { mutableStateOf(initialServer?.rpcUrl ?: "") }
     var userInput by remember { mutableStateOf(initialServer?.user ?: "") }
     var passInput by remember { mutableStateOf(initialServer?.pass ?: "") }

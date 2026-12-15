@@ -123,9 +123,11 @@ fun TorrentDetailScreen(
                     if (peers != null) peersState = peers
                 }
 
-                override fun onError(message: String) {
+                override fun onError(error: AppError) {
                     detailInFlight = false
                     isDetailRefreshing = false
+                    // 仓库层只给资源 + 参数，这里一次性按当前语言解析
+                    val message = error.text(context)
                     detailError = message.ifBlank { null }
                     if (!silent && message.isNotBlank()) {
                         android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()

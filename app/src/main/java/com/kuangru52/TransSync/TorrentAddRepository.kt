@@ -14,7 +14,7 @@ import retrofit2.Response
 /** 将磁力链接、HTTP(S) URL 和 .torrent 文件添加操作集中在数据层。 */
 class TorrentAddRepository {
     interface Callback {
-        fun onComplete(success: Boolean, message: String? = null)
+        fun onComplete(success: Boolean, error: AppError? = null)
     }
 
     fun add(
@@ -36,12 +36,12 @@ class TorrentAddRepository {
         val torrentBytes = if (fileUri != null) {
             try {
                 context.contentResolver.openInputStream(fileUri)?.use { it.readBytes() }
-                    ?: return invalid(callback, "无法读取所选种子文件")
+                    ?: return invalid(callback, AppError(R.string.err_torrent_file_unreadable))
             } catch (e: Exception) {
-                return invalid(callback, "读取种子文件失败：${e.message ?: "未知错误"}")
+                return invalid(callback, AppError(R.string.err_torrent_file_read_failed, e.message))
             }
         } else null
-        if (torrentBytes != null && torrentBytes.isEmpty()) return invalid(callback, "所选种子文件为空")
+        if (torrentBytes != null && torrentBytes.isEmpty()) return invalid(callback, AppError(R.string.err_torrent_file_empty))
 
         if (server.clientType == ServerConfig.CLIENT_QBITTORRENT) {
             val api = QBittorrentClient.getService(server.rpcUrl)
@@ -69,14 +69,14 @@ class TorrentAddRepository {
                             !bodyText.equals("Fails.", ignoreCase = true) &&
                             !bodyText.equals("Unauthorized", ignoreCase = true)
                         callback.onComplete(success,
-                            if (success) null else "qBittorrent 添加种子失败（HTTP ${response.code()}${if (bodyText.isNotEmpty()) "，$bodyText" else ""}）")
+                            if (success) null else AppError(R.string.err_qb_add_http, if (bodyText.isNotEmpty()) "${response.code()}，$bodyText" else response.code().toString()))
                     }
                     override fun onFailure(call: Call<String>, t: Throwable) {
-                        if (!handle.isCancelled() && !call.isCanceled) callback.onComplete(false, "qBittorrent 添加种子失败：${t.message ?: "网络错误"}")
+                        if (!handle.isCancelled() && !call.isCanceled) callback.onComplete(false, AppError(R.string.err_qb_add_failed, t.message))
                     }
                 })
             }, onFailure = { error ->
-                if (!handle.isCancelled()) callback.onComplete(false, "qBittorrent 登录失败：${error.message ?: "请检查账号密码"}")
+                if (!handle.isCancelled()) callback.onComplete(false, AppError(R.string.err_qb_login_failed, error.message))
             })
             return handle
         }
@@ -94,10 +94,10 @@ class TorrentAddRepository {
                 if (handle.isCancelled()) return
                 val body = response.body()
                 val success = response.isSuccessful && body?.result == "success"
-                callback.onComplete(success, if (success) null else "Transmission 添加种子失败（HTTP ${response.code()}，${body?.result ?: "无响应"}）")
+                callback.onComplete(success, if (success) null else AppError(R.string.err_tr_add_http, "${response.code()}，${body?.result ?: response.message()}"))
             }
             override fun onFailure(call: Call<RpcResponse<Map<String, Any>>>, t: Throwable) {
-                if (!handle.isCancelled() && !call.isCanceled) callback.onComplete(false, "Transmission 添加种子失败：${t.message ?: "网络错误"}")
+                if (!handle.isCancelled() && !call.isCanceled) callback.onComplete(false, AppError(R.string.err_tr_add_failed, t.message))
             }
         })
         return handle
@@ -109,8 +109,8 @@ class TorrentAddRepository {
         }
     } catch (_: Exception) { null }
 
-    private fun invalid(callback: Callback, message: String): TorrentRepository.RequestHandle {
-        callback.onComplete(false, message)
+    private fun invalid(callback: Callback, error: AppError): TorrentRepository.RequestHandle {
+        callback.onComplete(false, error)
         return TorrentRepository.RequestHandle()
     }
 }

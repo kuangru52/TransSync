@@ -37,13 +37,13 @@ object DialogUtils {
         }
         val server = active.copy(rpcUrl = url)
         request(server, effectiveUser, effectivePass, object : TorrentMaintenanceRepository.Callback {
-            override fun onComplete(success: Boolean, message: String?) {
+            override fun onComplete(success: Boolean, error: AppError?) {
                 if (success) {
                     successMessage?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
                     afterSuccess()
                     onSuccess()
                 } else {
-                    Toast.makeText(context, message ?: context.getString(R.string.msg_network_error), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, error?.text(context) ?: context.getString(R.string.msg_network_error), Toast.LENGTH_LONG).show()
                 }
             }
         })
@@ -114,12 +114,12 @@ object DialogUtils {
         val server = activeServer.copy(rpcUrl = effUrl)
         TorrentAddRepository().add(context, server, effUser, effPass, url, downloadDir, hrDays, fileUri,
             object : TorrentAddRepository.Callback {
-                override fun onComplete(success: Boolean, message: String?) {
+                override fun onComplete(success: Boolean, error: AppError?) {
                     if (success) {
                         Toast.makeText(context, R.string.msg_torrent_added_success, Toast.LENGTH_SHORT).show()
                         onSuccess()
                     } else {
-                        Toast.makeText(context, message ?: context.getString(R.string.msg_network_error), Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, error?.text(context) ?: context.getString(R.string.msg_network_error), Toast.LENGTH_LONG).show()
                     }
                 }
             })

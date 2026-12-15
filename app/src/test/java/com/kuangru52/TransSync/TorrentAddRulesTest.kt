@@ -14,12 +14,13 @@ class TorrentAddRulesTest {
     }
 
     @Test fun emptyInputIsRejected() {
-        assertEquals("请输入磁力链接/下载地址，或选择种子文件", TorrentAddRules.validate("  ", false, 0.0))
+        assertEquals(AppError(R.string.err_add_input_required), TorrentAddRules.validate("  ", false, 0.0))
     }
 
     @Test fun negativeOrNonFiniteHrIsRejected() {
-        assertEquals("H&R 天数无效", TorrentAddRules.validate("magnet:?x", false, -1.0))
-        assertEquals("H&R 天数无效", TorrentAddRules.validate("magnet:?x", false, Double.NaN))
-        assertEquals("H&R 天数无效", TorrentAddRules.validate("magnet:?x", false, Double.POSITIVE_INFINITY))
+        val expected = AppError(R.string.err_add_hr_invalid)
+        assertEquals(expected, TorrentAddRules.validate("magnet:?x", false, -1.0))
+        assertEquals(expected, TorrentAddRules.validate("magnet:?x", false, Double.NaN))
+        assertEquals(expected, TorrentAddRules.validate("magnet:?x", false, Double.POSITIVE_INFINITY))
     }
 }

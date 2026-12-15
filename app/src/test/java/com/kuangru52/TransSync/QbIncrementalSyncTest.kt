@@ -36,20 +36,20 @@ class QbIncrementalSyncTest {
     private fun fetchOnce(repository: TorrentRepository, config: ServerConfig): List<Torrent> {
         val latch = CountDownLatch(1)
         var torrents: List<Torrent>? = null
-        var error: String? = null
+        var lastError: AppError? = null
         repository.fetchTorrents(config, config.user, config.pass, object : TorrentRepository.Callback {
             override fun onSuccess(result: TorrentRepository.TorrentListResult) {
                 torrents = result.torrents
                 latch.countDown()
             }
 
-            override fun onError(message: String) {
-                error = message
+            override fun onError(error: AppError) {
+                lastError = error
                 latch.countDown()
             }
         })
         assertTrue("列表请求超时", latch.await(10, TimeUnit.SECONDS))
-        assertNull("不应报错：$error", error)
+        assertNull("不应报错：$lastError", lastError)
         return torrents.orEmpty()
     }
 

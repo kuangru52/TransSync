@@ -44,7 +44,7 @@ class TorrentRepository {
     interface Callback {
         fun onSuccess(result: TorrentListResult)
         fun onTransferSpeeds(speeds: TransferSpeeds) {}
-        fun onError(message: String)
+        fun onError(error: AppError)
     }
 
     /** 可取消句柄同时覆盖登录请求之后才创建的列表请求，避免迟到认证回调继续污染 UI。 */
@@ -79,7 +79,7 @@ class TorrentRepository {
     ): RequestHandle {
         val handle = RequestHandle()
         if (server.rpcUrl.isBlank()) {
-            callback.onError("服务器地址为空")
+            callback.onError(AppError(R.string.err_server_url_empty))
             return handle
         }
 
@@ -152,7 +152,7 @@ class TorrentRepository {
             },
             onFailure = { error ->
                 if (!handle.isCancelled()) {
-                    callback.onError("qBittorrent 登录失败：${error.message ?: "请检查账号密码"}")
+                    callback.onError(AppError(R.string.err_qb_login_failed, error.message))
                 }
             },
         )
@@ -177,7 +177,7 @@ class TorrentRepository {
             ) {
                 if (handle.isCancelled()) return
                 if (!response.isSuccessful) {
-                    callback.onError("qBittorrent 列表请求失败（HTTP ${response.code()}）")
+                    callback.onError(AppError(R.string.err_qb_list_http, response.code().toString()))
                     return
                 }
                 val infos = response.body().orEmpty()
@@ -208,7 +208,7 @@ class TorrentRepository {
 
             override fun onFailure(call: Call<List<QbitTorrentInfo>>, t: Throwable) {
                 if (!handle.isCancelled() && !call.isCanceled) {
-                    callback.onError("qBittorrent 连接失败：${t.message ?: "未知错误"}")
+                    callback.onError(AppError(R.string.err_qb_connect_failed, t.message))
                 }
             }
         })
@@ -250,12 +250,12 @@ class TorrentRepository {
             ) {
                 if (handle.isCancelled()) return
                 if (!response.isSuccessful) {
-                    callback.onError("Transmission 列表请求失败（HTTP ${response.code()}）")
+                    callback.onError(AppError(R.string.err_tr_list_http, response.code().toString()))
                     return
                 }
                 val body = response.body()
                 if (body == null) {
-                    callback.onError("Transmission 返回了空数据")
+                    callback.onError(AppError(R.string.err_tr_empty_data))
                     return
                 }
                 callback.onSuccess(TorrentListResult(body.arguments.torrents))
@@ -263,7 +263,7 @@ class TorrentRepository {
 
             override fun onFailure(call: Call<RpcResponse<TorrentListArguments>>, t: Throwable) {
                 if (!handle.isCancelled() && !call.isCanceled) {
-                    callback.onError("Transmission 连接失败：${t.message ?: "未知错误"}")
+                    callback.onError(AppError(R.string.err_tr_connect_failed, t.message))
                 }
             }
         })

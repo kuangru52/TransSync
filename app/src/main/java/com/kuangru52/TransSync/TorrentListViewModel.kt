@@ -257,11 +257,13 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
                     _totalUploadSpeed.postValue(FormatUtils.formatSpeed(speeds.uploadBytesPerSecond))
                 }
 
-                override fun onError(message: String) {
+                override fun onError(error: AppError) {
                     if (!isCurrentRefresh(generation)) return
                     _isLoading.postValue(false)
                     // 失败退避：5s -> 10s -> 20s -> 40s -> 60s，避免断网时每 5 秒重试一次
                     pollDelayMs = (pollDelayMs * 2).coerceAtMost(MAX_POLL_DELAY_MS)
+                    // 只在语言层解析一次：仓库层给的是资源 + 参数，去重也按解析后的文案比较
+                    val message = error.text(getApplication())
                     // 同一条错误只提示一次，界面上的错误态仍然保持
                     if (message != lastNotifiedError) {
                         lastNotifiedError = message
@@ -350,7 +352,7 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
                     } else {
                         "${FormatUtils.formatSize(raw.downloadedEver)} / $sizeStr"
                     },
-                    displayStats = "${FormatUtils.formatSize(raw.uploadedEver)} (分享率 ${String.format(Locale.US, "%.2f", raw.uploadRatio)})",
+                    displayStats = "${FormatUtils.formatSize(raw.uploadedEver)} (${getApplication<Application>().getString(R.string.label_share_ratio, String.format(Locale.US, "%.2f", raw.uploadRatio))})",
                     trackerName = mappedTrackerName,
                 )
                 prepared += torrent
@@ -686,7 +688,7 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
             ids = ids,
             torrentsSnapshot = allTorrentsRaw.toList(),
             callback = object : TorrentActionRepository.Callback {
-                override fun onComplete(success: Boolean, message: String?) {
+                override fun onComplete(success: Boolean, error: AppError?) {
                     completed = true
                     requestHandle?.let { actionRequests.remove(it) }
                     // 操作返回时如果用户已切换服务器，不再触发旧服务器刷新或旧页面回调。
@@ -695,7 +697,7 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
                         if (success) onSuccess()
                         // 即使操作失败也刷新一次，以服务器真实状态为准。
                         refreshTorrents(effectiveUrl, effectiveUser, effectivePass)
-                        if (!message.isNullOrBlank()) _refreshError.postValue(message)
+                        if (error != null) _refreshError.postValue(error.text(getApplication()))
                     }
                 }
             },
@@ -737,7 +739,7 @@ class TorrentListViewModel(application: Application) : AndroidViewModel(applicat
             val qbitService = QBittorrentClient.getService(effectiveUrl)
             val selectedHashes = TorrentActionRepository.resolveSelectedHashes(ids, allTorrentsRaw.toList())
             if (selectedHashes == null) {
-                _refreshError.value = "无法准确识别所选 qBittorrent 种子，已取消重新汇报操作"
+                _refreshError.value = AppError(R.string.err_qb_ids_unresolved_reannounce).text(getApplication())
                 return
             }
             val hashesStr = selectedHashes.joinToString("|")
