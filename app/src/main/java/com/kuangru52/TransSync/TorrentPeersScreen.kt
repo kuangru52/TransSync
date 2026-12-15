@@ -14,6 +14,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -64,7 +65,7 @@ fun TorrentPeersScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "暂无连接节点 (下拉重新汇报)",
+                    text = stringResource(R.string.peers_empty),
                     fontSize = 14.sp,
                     color = palette.textSecondary,
                 )
@@ -161,7 +162,7 @@ fun PeerCard(
 
             // 2. 中行：客户端名称
             Text(
-                text = peer.clientName.ifEmpty { "未知客户端" },
+                text = peer.clientName.ifEmpty { stringResource(R.string.peer_unknown_client) },
                 fontSize = 12.sp,
                 color = secondaryTextColor,
             )
@@ -174,7 +175,7 @@ fun PeerCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "进度: ${(peer.progress * 100).toInt()}%",
+                    text = stringResource(R.string.peer_progress, "${(peer.progress * 100).toInt()}%"),
                     fontSize = 11.sp,
                     color = MetricColors.progress(peer.progress.toFloat(), isDark),
                     modifier = Modifier.weight(1f),

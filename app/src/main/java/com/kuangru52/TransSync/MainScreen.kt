@@ -255,7 +255,7 @@ fun MainScreen(
             // A. 顶部 Logo 图标 (圆润 18dp 软圆角 + 柔和阴影)
             Image(
                 painter = painterResource(id = R.drawable.logo),
-                contentDescription = "应用 Logo",
+                contentDescription = stringResource(R.string.cd_app_logo),
                 modifier = Modifier
                     .size(64.dp)
                     .shadow(6.dp, RoundedCornerShape(18.dp))
@@ -405,14 +405,14 @@ fun MainScreen(
                                     if (avatarBitmap != null) {
                                         Image(
                                             bitmap = avatarBitmap,
-                                            contentDescription = "服务器图片",
+                                            contentDescription = stringResource(R.string.cd_server_image),
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     } else {
                                         Icon(
                                             painter = painterResource(id = R.drawable.ic_image),
-                                            contentDescription = "选择照片",
+                                            contentDescription = stringResource(R.string.cd_pick_photo),
                                             tint = accentColor,
                                             modifier = Modifier.size(24.dp),
                                         )
@@ -471,7 +471,7 @@ fun MainScreen(
                             IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
                                 Icon(
                                     painter = painterResource(id = if (isPasswordVisible) R.drawable.ic_visibility else R.drawable.ic_visibility_off),
-                                    contentDescription = "切换密码显示",
+                                    contentDescription = stringResource(R.string.cd_toggle_password),
                                     tint = secondaryTextColor,
                                     modifier = Modifier.size(20.dp),
                                 )

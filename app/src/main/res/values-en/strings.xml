@@ -271,4 +271,23 @@
     <string name="settings_collapse_list">Collapse list</string>
     <string name="settings_restart_after_switch">Restart after switching server</string>
     <string name="settings_upload_immediate">Report writes to disk immediately</string>
+
+    <!-- Peers page -->
+    <string name="peers_empty">No connected peers (pull to refresh)</string>
+    <string name="peer_unknown_client">Unknown client</string>
+
+    <!-- Accessibility -->
+    <string name="cd_settings">Settings</string>
+    <string name="cd_download">Download</string>
+    <string name="cd_upload">Upload</string>
+    <string name="cd_app_logo">App logo</string>
+    <string name="cd_server_image">Server image</string>
+    <string name="cd_pick_photo">Choose photo</string>
+
+    <!-- Update dialog -->
+    <string name="update_found">New version %1$s available</string>
+    <string name="update_now">Update now</string>
+    <string name="update_later">Later</string>
+    <string name="update_changelog">Release notes</string>
+    <string name="update_notes_default">Includes stability and UI improvements.</string>
 </resources>

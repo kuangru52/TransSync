@@ -169,7 +169,7 @@ fun SettingsTopBar(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = stringResource(R.string.cd_back),
                     tint = textColor,
                     modifier = Modifier
                         .size(20.dp)
@@ -531,7 +531,7 @@ fun DetailTopBar(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = stringResource(R.string.cd_back),
                     tint = textColor,
                     modifier = Modifier
                         .size(20.dp)
@@ -562,7 +562,8 @@ fun DetailTopBar(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                listOf("信息", "节点").forEachIndexed { index, title ->
+                val tabTitles = listOf(stringResource(R.string.tab_info), stringResource(R.string.tab_peers))
+                tabTitles.forEachIndexed { index, title ->
                     val isSelected = currentPage == index
 
                     Surface(

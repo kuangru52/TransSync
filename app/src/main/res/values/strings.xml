@@ -272,4 +272,23 @@
     <string name="settings_collapse_list">折叠列表</string>
     <string name="settings_restart_after_switch">切换服务器后重启</string>
     <string name="settings_upload_immediate">上报即写盘</string>
+
+    <!-- 节点页 -->
+    <string name="peers_empty">暂无连接节点 (下拉重新汇报)</string>
+    <string name="peer_unknown_client">未知客户端</string>
+
+    <!-- 无障碍描述 -->
+    <string name="cd_settings">设置</string>
+    <string name="cd_download">下载</string>
+    <string name="cd_upload">上传</string>
+    <string name="cd_app_logo">应用 Logo</string>
+    <string name="cd_server_image">服务器图片</string>
+    <string name="cd_pick_photo">选择照片</string>
+
+    <!-- 更新弹窗 -->
+    <string name="update_found">发现新版本 %1$s</string>
+    <string name="update_now">立即更新</string>
+    <string name="update_later">稍后再说</string>
+    <string name="update_changelog">更新日志</string>
+    <string name="update_notes_default">包含稳定性提升与界面体验优化。</string>
 </resources>

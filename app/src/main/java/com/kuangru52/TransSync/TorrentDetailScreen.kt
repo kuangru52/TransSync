@@ -318,6 +318,12 @@ fun TorrentDetailScreen(
                                     else -> 0f
                                 }
 
+                                // 松手瞬间就把页码切过去，别等滑页动画播完（否则顶栏高亮慢一拍）
+                                val settledPage = if (targetOffset == screenWidthPx) 1 else 0
+                                if (targetOffset != -screenWidthPx) {
+                                    currentPage = settledPage
+                                }
+
                                 launch {
                                     dragPx?.let { pageOffsetAnim.snapTo(it) }
                                     dragPx = null
@@ -328,7 +334,7 @@ fun TorrentDetailScreen(
                                     if (targetOffset == -screenWidthPx) {
                                         onBackClick()
                                     } else {
-                                        currentPage = if (targetOffset == screenWidthPx) 1 else 0
+                                        currentPage = settledPage
                                     }
                                 }
                             }
@@ -435,6 +441,9 @@ fun TorrentDetailScreen(
             },
             backdropLayer = backdropLayer,
             onTabSelected = { index ->
+                // 先切页码再起动画：顶栏高亮、对侧数据加载都立刻跟上手指，
+                // 否则要等整段滑页动画播完才生效，看起来就是"标记慢一拍"。
+                currentPage = index
                 scope.launch {
                     pageOffsetAnim.animateTo(
                         targetValue = if (index == 1) screenWidthPx else 0f,

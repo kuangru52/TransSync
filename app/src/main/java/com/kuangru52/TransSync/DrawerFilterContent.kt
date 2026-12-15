@@ -456,7 +456,7 @@ fun DrawerFilterContent(
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_settings_outlined),
-                    contentDescription = "设置",
+                    contentDescription = stringResource(R.string.cd_settings),
                     tint = palette.textPrimary
                 )
             }

@@ -352,8 +352,8 @@ fun AppUpdateDialog(
         onDismissRequest = onDismiss,
         backdropLayer = backdropLayer,
         boxPositionInRoot = boxPositionInRoot,
-        title = "发现新版本 ${updateInfo.latestVersion}",
-        confirmButtonText = "立即更新",
+        title = stringResource(R.string.update_found, updateInfo.latestVersion),
+        confirmButtonText = stringResource(R.string.update_now),
         confirmButtonColor = accentColor,
         onConfirm = {
             onDismiss()
@@ -367,7 +367,7 @@ fun AppUpdateDialog(
                 modifier = Modifier.height(36.dp),
             ) {
                 Text(
-                    text = "稍后再说",
+                    text = stringResource(R.string.update_later),
                     fontSize = 12.5.sp,
                     color = primaryTextColor,
                 )
@@ -381,7 +381,7 @@ fun AppUpdateDialog(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "更新日志",
+                text = stringResource(R.string.update_changelog),
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = accentColor,
@@ -402,7 +402,7 @@ fun AppUpdateDialog(
                         .padding(12.dp),
                 ) {
                     Text(
-                        text = updateInfo.releaseNotes.ifBlank { "包含稳定性提升与界面体验优化。" },
+                        text = updateInfo.releaseNotes.ifBlank { stringResource(R.string.update_notes_default) },
                         style = TextStyle(
                             fontSize = 12.5.sp,
                             lineHeight = 18.sp,

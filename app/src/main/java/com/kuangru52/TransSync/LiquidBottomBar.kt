@@ -371,7 +371,7 @@ fun SpeedSection(
         ) {
             Icon(
                 painter = painterResource(id = R.drawable.ic_arrow_down),
-                contentDescription = "下载",
+                contentDescription = stringResource(R.string.cd_download),
                 tint = palette.statusSeeding,
                 modifier = Modifier.size(15.dp),
             )
@@ -392,7 +392,7 @@ fun SpeedSection(
         ) {
             Icon(
                 painter = painterResource(id = R.drawable.ic_arrow_up),
-                contentDescription = "上传",
+                contentDescription = stringResource(R.string.cd_upload),
                 tint = palette.accentSoft,
                 modifier = Modifier.size(15.dp),
             )
