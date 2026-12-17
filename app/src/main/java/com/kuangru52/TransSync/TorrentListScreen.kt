@@ -263,8 +263,13 @@ fun TorrentListScreen(
     }
 
     // 3. 常规主页防误触双击返回退出机制
+    // 横屏下只有在"列表"这一屏才接管返回键；详情/设置打开时交给上面的收起逻辑，
+    // 否则后注册的这个 BackHandler 会抢在收起之前把 App 直接退掉。
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
-    BackHandler(enabled = !isLandscape && selectedIds.isEmpty()) {
+    BackHandler(
+        enabled = selectedIds.isEmpty() &&
+            (!isLandscape || rightPaneTarget == RightPaneTarget.List)
+    ) {
         val currentTime = System.currentTimeMillis()
         if (currentTime - lastBackPressTime < 2000L) {
             (context as? android.app.Activity)?.finish()

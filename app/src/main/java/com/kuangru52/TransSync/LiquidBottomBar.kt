@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -186,7 +187,7 @@ fun LiquidBottomBarContent(
     ) {
         Surface(
         modifier = Modifier
-            .height(40.dp)
+            .height(38.dp)
             .then(if (isSearchExpanded) Modifier.fillMaxWidth().padding(horizontal = 12.dp) else Modifier.wrapContentWidth())
             .animateContentSize(animationSpec = spring(dampingRatio = 0.75f, stiffness = 300f))
             .scale(interactionScale),
@@ -223,6 +224,9 @@ fun LiquidBottomBarContent(
                         cornerRadius = 100.dp,
                         backdropLayer = backdropLayer,
                         backdropOffset = { Offset(localOffsetX, localOffsetY) },
+                        // 和顶栏胶囊用同一档底色：不加底色时玻璃几乎全透，
+                        // 压在进度条/标题上会糊成一片，读不清数字。
+                        tint = palette.card,
                     ),
             )
 
@@ -356,56 +360,73 @@ fun SpeedSection(
     isDark: Boolean = isSystemInDarkTheme(),
 ) {
     val palette = appPalette(isDark)
-    val textColor = palette.textPrimary
 
     Row(
         modifier = Modifier
             .wrapContentWidth()
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_arrow_down),
-                contentDescription = stringResource(R.string.cd_download),
-                tint = palette.statusSeeding,
-                modifier = Modifier.size(15.dp),
-            )
-            Text(
-                text = dlSpeed,
-                color = textColor,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Visible,
-            )
-        }
+        SpeedValue(
+            iconRes = R.drawable.ic_arrow_down,
+            text = dlSpeed,
+            color = palette.statusDownloading,
+            contentDescription = stringResource(R.string.cd_download),
+            isDark = isDark,
+        )
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_arrow_up),
-                contentDescription = stringResource(R.string.cd_upload),
-                tint = palette.accentSoft,
-                modifier = Modifier.size(15.dp),
-            )
-            Text(
-                text = ulSpeed,
-                color = textColor,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Visible,
-            )
-        }
+        // 中间一道细竖线把上下行分开，比单纯留白更有秩序感
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .height(13.dp)
+                .background(palette.border, RoundedCornerShape(1.dp))
+        )
+
+        SpeedValue(
+            iconRes = R.drawable.ic_arrow_up,
+            text = ulSpeed,
+            color = palette.statusSeeding,
+            contentDescription = stringResource(R.string.cd_upload),
+            isDark = isDark,
+        )
+    }
+}
+
+/**
+ * 单向速率：小箭头 + 同色数字。
+ * 数字用等宽数字（tnum），速率跳变时字宽不抖。
+ */
+@Composable
+private fun SpeedValue(
+    iconRes: Int,
+    text: String,
+    color: Color,
+    contentDescription: String,
+    isDark: Boolean,
+) {
+    val palette = appPalette(isDark)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = contentDescription,
+            tint = color,
+            modifier = Modifier.size(13.dp),
+        )
+        Text(
+            text = text,
+            color = if (text.startsWith("0 ")) color.copy(alpha = 0.72f) else color,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Visible,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
