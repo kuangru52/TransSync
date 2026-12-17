@@ -670,7 +670,9 @@ fun TorrentListScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(bottom = 10.dp)
+                        // 和右下角 + 按钮同一个底边基线（FAB 的 bottom padding 也是 28dp），
+                        // 两者叠在一起时底边要对齐，不然一眼就能看出错位
+                        .padding(bottom = 28.dp)
                 )
             }
         }

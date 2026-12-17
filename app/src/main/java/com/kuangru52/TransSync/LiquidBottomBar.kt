@@ -75,10 +75,8 @@ fun LiquidBottomBar(
     val dlSpeed by viewModel.totalDownloadSpeed.observeAsState("0 B/s")
     val ulSpeed by viewModel.totalUploadSpeed.observeAsState("0 B/s")
 
-    Box(
-        modifier = modifier
-            .padding(bottom = 16.dp),
-    ) {
+    // 底部留白统一交给调用方，只有一处数字要维护，才能和右下角的 + 按钮对齐
+    Box(modifier = modifier) {
         LiquidBottomBarContent(
             dlSpeed = dlSpeed,
             ulSpeed = ulSpeed,
