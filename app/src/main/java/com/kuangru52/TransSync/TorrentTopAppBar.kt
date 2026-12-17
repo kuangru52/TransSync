@@ -507,6 +507,8 @@ fun DetailTopBar(
     onTabSelected: (Int) -> Unit,
     onBackClick: () -> Unit,
     isDark: Boolean = isSystemInDarkTheme(),
+    // 横屏三栏：信息/节点同时可见，分段选项卡就没有意义了，直接不画
+    showTabs: Boolean = true,
 ) {
     val palette = appPalette(isDark)
     val barBorderColor = palette.border
@@ -549,7 +551,7 @@ fun DetailTopBar(
         val activeBgColor = palette.accentSurface
         val activeBorderColor = palette.borderStrong
 
-        TopBarGlassSurface(
+        if (showTabs) TopBarGlassSurface(
             shape = RoundedCornerShape(100.dp),
             border = BorderStroke(1.dp, barBorderColor),
             backdropLayer = backdropLayer,

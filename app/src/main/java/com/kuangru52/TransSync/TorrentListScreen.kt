@@ -248,6 +248,10 @@ fun TorrentListScreen(
     val isLandscape = (configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) && (configuration.screenWidthDp >= 600)
     var rightPaneTarget by remember { mutableStateOf<RightPaneTarget>(RightPaneTarget.List) }
 
+    // 横屏：抽屉固定 280dp，右侧剩余空间给列表，或给"信息 | 节点"并排的详情区
+    val landDrawerWidth = 280.dp
+    val landPaneGap = 6.dp
+
     // 1. 多选模式下按返回键：优先退出多选模式
     BackHandler(enabled = selectedIds.isNotEmpty()) {
         selectedIds = emptySet()
@@ -397,7 +401,7 @@ fun TorrentListScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(280.dp)
+                            .width(landDrawerWidth)
                             .fillMaxHeight()
                     ) {
                         DrawerFilterContent(
@@ -419,32 +423,60 @@ fun TorrentListScreen(
                         )
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    ) {
-                        TorrentListContent(
-                            torrents = torrents,
-                            isLoading = isLoading,
-                            errorMessage = refreshError,
-                            listState = listState,
-                            selectedIds = selectedIds,
-                            isTrackerBlurEnabled = isTrackerBlurEnabled,
-                            isTrackerRevealed = isTrackerRevealed,
-                            isDark = isDark,
-                            viewModel = viewModel,
-                            rpcUrl = rpcUrl,
-                            user = user,
-                            pass = pass,
-                            onRetry = { viewModel.refreshTorrents(rpcUrl, user, pass) },
-                            onTorrentClick = { torrent ->
-                                rightPaneTarget = RightPaneTarget.Detail(torrent.id, torrent.name, torrent.hash)
-                            },
-                            onToggleSelection = { id ->
-                                selectedIds = if (selectedIds.contains(id)) selectedIds - id else selectedIds + id
+                    // 列表和详情互斥：默认是"抽屉 + 列表"两栏；点了种子之后列表整体让位，
+                    // 右边变成"信息 | 节点"并排的三栏，返回键收起详情回到列表。
+                    val detailTarget = rightPaneTarget as? RightPaneTarget.Detail
+                    if (detailTarget == null) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        ) {
+                            TorrentListContent(
+                                torrents = torrents,
+                                isLoading = isLoading,
+                                errorMessage = refreshError,
+                                listState = listState,
+                                selectedIds = selectedIds,
+                                isTrackerBlurEnabled = isTrackerBlurEnabled,
+                                isTrackerRevealed = isTrackerRevealed,
+                                isDark = isDark,
+                                viewModel = viewModel,
+                                rpcUrl = rpcUrl,
+                                user = user,
+                                pass = pass,
+                                onRetry = { viewModel.refreshTorrents(rpcUrl, user, pass) },
+                                onTorrentClick = { torrent ->
+                                    rightPaneTarget = RightPaneTarget.Detail(torrent.id, torrent.name, torrent.hash)
+                                },
+                                onToggleSelection = { id ->
+                                    selectedIds = if (selectedIds.contains(id)) selectedIds - id else selectedIds + id
+                                }
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.width(landPaneGap))
+                        // 宽度用 weight 分配、分栏宽度取实测 maxWidth：横屏带三键导航或分屏时，
+                        // 窗口实际宽度可能比 screenWidthDp 窄，写死的宽度会把右栏挤出屏幕。
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp))
+                        ) {
+                            key(detailTarget.torrentId) {
+                                TorrentDetailScreen(
+                                    torrentId = detailTarget.torrentId,
+                                    torrentHash = detailTarget.torrentHash,
+                                    rpcUrl = rpcUrl,
+                                    user = user,
+                                    pass = pass,
+                                    onBackClick = { rightPaneTarget = RightPaneTarget.List },
+                                    contentWidth = maxWidth,
+                                    splitColumns = true,
+                                )
                             }
-                        )
+                        }
                     }
                 }
             } else {
@@ -527,7 +559,7 @@ fun TorrentListScreen(
                         if (!isLandscape) {
                             Modifier.graphicsLayer { translationX = drawerOffsetAnim.value }
                         } else {
-                            Modifier.padding(start = 280.dp)
+                            Modifier.padding(start = landDrawerWidth)
                         }
                     )
             ) {
@@ -682,26 +714,11 @@ fun TorrentListScreen(
             }
         }
 
-        // 7. 横屏右侧详情/设置层覆盖
-        if (isLandscape) {
-            when (val target = rightPaneTarget) {
-                is RightPaneTarget.List -> {}
-                is RightPaneTarget.Detail -> {
-                    TorrentDetailScreen(
-                        torrentId = target.torrentId,
-                        torrentHash = target.torrentHash,
-                        rpcUrl = rpcUrl,
-                        user = user,
-                        pass = pass,
-                        onBackClick = { rightPaneTarget = RightPaneTarget.List }
-                    )
-                }
-                is RightPaneTarget.Settings -> {
-                    SettingsScreen(
-                        onBackClick = { rightPaneTarget = RightPaneTarget.List }
-                    )
-                }
-            }
+        // 7. 横屏设置页仍整屏覆盖；详情已经并进三栏布局，不再走这层覆盖
+        if (isLandscape && rightPaneTarget is RightPaneTarget.Settings) {
+            SettingsScreen(
+                onBackClick = { rightPaneTarget = RightPaneTarget.List }
+            )
         }
 
         // 8. 各类统一弹窗逻辑

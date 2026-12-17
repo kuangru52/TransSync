@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -55,6 +56,10 @@ fun TorrentDetailScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     onPageSelected: (Int) -> Unit = {},
+    // 横屏时详情只占右侧区域；不传则退回整屏宽度（详情 Activity 的用法）。
+    contentWidth: Dp? = null,
+    // 横屏三栏：信息页和节点页并排放，不再用左右滑动的分页。
+    splitColumns: Boolean = false,
 ) {
     val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
@@ -224,7 +229,11 @@ fun TorrentDetailScreen(
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val viewConfiguration = LocalViewConfiguration.current
-    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
+    val fullWidth: Dp = contentWidth ?: configuration.screenWidthDp.dp
+    // 并排时给信息页多一点（它里面是两列指标卡，太窄会换行）
+    val pageWidth: Dp = if (splitColumns) fullWidth * 0.55f else fullWidth
+    val peersWidth: Dp = if (splitColumns) fullWidth - pageWidth else fullWidth
+    val screenWidthPx = with(density) { pageWidth.toPx() }
 
     val pageOffsetAnim = remember { Animatable(0f) }
     // 拖拽过程中的位移单独存一份 state：pointer 回调处在 restricted suspend 作用域里，
@@ -235,7 +244,7 @@ fun TorrentDetailScreen(
     fun currentOffsetPx(): Float = dragPx ?: pageOffsetAnim.value
 
     // 返回键监听：在节点页按返回键先平滑滑回信息页，在信息页则直接退出详情页。
-    BackHandler(enabled = currentPage == 1) {
+    BackHandler(enabled = currentPage == 1 && !splitColumns) {
         scope.launch {
             pageOffsetAnim.animateTo(
                 targetValue = 0f,
@@ -254,7 +263,9 @@ fun TorrentDetailScreen(
                 val px = currentOffsetPx()
                 translationX = if (px < 0f) -px else 0f
             }
-            .pointerInput(Unit) {
+            .pointerInput(splitColumns) {
+                // 并排模式两页都在屏幕上，没有"翻页"这回事，横向手势交还给内容自己
+                if (splitColumns) return@pointerInput
                 coroutineScope {
                     awaitPointerEventScope {
                         while (true) {
@@ -400,7 +411,7 @@ fun TorrentDetailScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .requiredWidth(configuration.screenWidthDp.dp)
+                        .requiredWidth(pageWidth)
                         .statusBarsPadding()
                         .clipToBounds()
                 ) {
@@ -421,7 +432,7 @@ fun TorrentDetailScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .requiredWidth(configuration.screenWidthDp.dp)
+                        .requiredWidth(peersWidth)
                         .statusBarsPadding()
                         .clipToBounds()
                 ) {
@@ -436,7 +447,8 @@ fun TorrentDetailScreen(
 
         // 2. 顶层悬浮控制栏 (不在 backdropLayer 内部录制，彻底防止 RenderNode 递归绘制崩溃)
         DetailTopBar(
-            currentPage = currentPage,
+            currentPage = if (splitColumns) 0 else currentPage,
+            showTabs = !splitColumns,
             backSwipeRatio = {
                 val px = currentOffsetPx()
                 if (px < 0f) (-px / 120f).coerceIn(0f, 1f) else 0f
